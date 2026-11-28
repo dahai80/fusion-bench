@@ -7,7 +7,7 @@ doc_type: changelog
 title: { zh: "Fusion-Bench 变更日志", en: "Fusion-Bench Changelog" }
 audience: engineer
 status: draft
-version: 0.4.50
+version: 0.4.51
 updated: 2026-11-28
 owner: "@dahai"
 source_of_truth:
@@ -16,6 +16,10 @@ source_of_truth:
 ---
 
 # Changelog
+
+### v0.4.51 (2026-11-29)
+
+- **Feat #74 — public code capability score (metric matrix M1)**. New `fusion_bench/swe_capability/` package over a deterministic published subset of ByteDance-Seed/Multi-SWE-bench (Java/Go/Rust): seeded selection (seed 74), per-language largest-remainder allocation (go 17 / java 26 / rust 57, pool 186), every source file pinned by sha256 (`bench/swe-capability/subset-v1.json`, committed; patches stay upstream). `swe-capability` CLI: `subset` (rebuild + sha256 diff), `run` (fail-loud docker episodes through the official harness — missing harness/docker/unparseable verdict all raise, no local reimplementation of SWE-bench semantics), `report` (durability-style JSON+md with config block), `verify` (recompute `resolved_rate` from episode rows, exit 1 on drift). Hard honesty rule carried over from #70: `resolved_rate` publishes only at `MIN_EPISODES = 5` real docker episodes, otherwise `insufficient` — the first baseline arms (local 27B via gateway + one cloud model) have not run yet, so the report ships `insufficient` until the dedicated docker-episode window completes. Monthly wiring: `scripts/swe-monthly.sh` (local refresh + episode runs) + `.github/workflows/swe-capability.yml` (public subset-reproducibility gate). Spec: `docs/swe-capability-spec-74.md`. Tests: 976 passed + 3 skipped (14 new).
 
 ### v0.4.50 (2026-11-28)
 

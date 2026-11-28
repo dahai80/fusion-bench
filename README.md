@@ -25,7 +25,7 @@ Run, benchmark, and auto-tune AI models on Apple Silicon — entirely local, no 
 
 [![Python](https://img.shields.io/badge/Python-3.12+-3776AB.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-965-success.svg)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-979-success.svg)](tests/)
 [![CI](https://github.com/dahai80/fusion-bench/actions/workflows/ci.yml/badge.svg)](https://github.com/dahai80/fusion-bench/actions/workflows/ci.yml)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 
@@ -462,6 +462,10 @@ scripts/release.sh
 [Apache License 2.0](LICENSE)
 
 ## Changelog
+
+### v0.4.51 (2026-11-29)
+
+- **Feat #74 — public code capability score (metric matrix M1)**. `fusion-bench swe-capability subset|run|report|verify` over a deterministic published subset of Multi-SWE-bench (100 instances, Java/Go/Rust, seeded + sha256-pinned manifest, `bench/swe-capability/subset-v1.json`); docker episodes run through the official ByteDance-Seed harness (fail-loud adapter, no local reimplementation); `resolved_rate` publishes only above `MIN_EPISODES = 5` real episodes, otherwise `insufficient` — never estimated. Monthly refresh script + public subset-reproducibility CI gate. Spec: `docs/swe-capability-spec-74.md`. 14 new tests (979 collected).
 
 ### v0.4.50 (2026-11-28)
 

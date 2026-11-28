@@ -253,6 +253,34 @@ def main():
     d_ver.add_argument("--report", required=True, help="Published durability-report.json to verify")
     dur_parser.set_defaults(func=lambda a: None)
 
+    # swe-capability (#74) — public code capability score (Multi-SWE-bench, M1)
+    swe_parser = subparsers.add_parser(
+        "swe-capability",
+        help="Public code capability report over a deterministic Multi-SWE-bench subset (issue #74)",
+    )
+    swe_sub = swe_parser.add_subparsers(dest="swe_command", required=True)
+    s_subset = swe_sub.add_parser("subset", help="Build the deterministic published subset from source JSONLs")
+    s_subset.add_argument("--sources", required=True, help="Directory holding <lang>__<repo>_dataset.jsonl files")
+    s_subset.add_argument("--out", required=True, help="Output subset-vN.json path")
+    s_run = swe_sub.add_parser("run", help="Run docker episodes for a subset via the official harness (fail-loud)")
+    s_run.add_argument("--subset", required=True, help="Published subset json path")
+    s_run.add_argument("--model", required=True, help="Model name served at the fusion-mlx/gateway endpoint")
+    s_run.add_argument("--out", required=True, help="Output episodes jsonl path")
+    s_run.add_argument(
+        "--base-url", default=None, help="OpenAI-compatible endpoint (default FUSION_MLX_URL or gateway :11432)"
+    )
+    s_report = swe_sub.add_parser("report", help="Build the capability report from real episode rows")
+    s_report.add_argument("--episodes", required=True, help="Episodes jsonl written by `swe-capability run`")
+    s_report.add_argument("--subset", default="", help="Subset json path (recorded in the config block)")
+    s_report.add_argument("--model", default="", help="Model name recorded in the config block")
+    s_report.add_argument("--out", required=True, help="Output directory for swe-capability-report.json/.md")
+    s_ver = swe_sub.add_parser(
+        "verify", help="Recompute resolved_rate from episode rows and diff the report (exit 1 on drift)"
+    )
+    s_ver.add_argument("--episodes", required=True, help="Episodes jsonl the report was built from")
+    s_ver.add_argument("--report", required=True, help="Published swe-capability-report.json to verify")
+    swe_parser.set_defaults(func=lambda a: None)
+
     # golden (#49) — golden eval set from production traffic + regression gate
     golden_parser = subparsers.add_parser("golden", help="Golden eval set: ingest / pii-scan / gate / coverage")
     golden_sub = golden_parser.add_subparsers(dest="golden_command", required=True)
@@ -465,6 +493,7 @@ def main():
         "office-bench": lambda: asyncio.run(cmd_office_bench(args)),
         "ab-gate": lambda: cmd_ab_gate(args),
         "durability": lambda: cmd_durability(args),
+        "swe-capability": lambda: cmd_swe_capability(args),
         "golden": lambda: cmd_golden(args),
         "compare": lambda: asyncio.run(cmd_compare(args)),
         "gates": lambda: cmd_gates(args),
@@ -1046,6 +1075,63 @@ def cmd_durability(args):
             print(f"[durability-verify] drift: {drift}")
         raise SystemExit(1)
     print(f"Durability verify: pass ({args.dataset} reproduces {args.report})")
+
+
+def cmd_swe_capability(args):
+    """Public code capability score (issue #74, metric matrix M1).
+
+    subset  — deterministic published subset of Multi-SWE-bench (seeded, sha256-pinned)
+    run     — real docker episodes through the official harness (fail-loud)
+    report  — resolved_rate JSON+md; publishes only above the sufficiency floor
+    verify  — independent recomputation gate (exit 1 on drift)
+    """
+    import json as _json
+
+    from .swe_capability import subset as _subset
+    from .swe_capability.report import build_report, verify_report, write_report
+    from .swe_capability.runner import run_episodes
+
+    command = args.swe_command
+    if command == "subset":
+        manifest = _subset.build_source_manifest(Path(args.sources))
+        doc = _subset.select_subset(manifest)
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(_json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+        print(f"SWE capability subset written to {args.out} ({len(doc['instances'])} instances)")
+        return
+    if command == "run":
+        rows = run_episodes(Path(args.subset), args.model, Path(args.out), base_url=args.base_url)
+        print(f"SWE episodes written to {args.out} ({len(rows)} rows)")
+        return
+    episodes = [
+        _json.loads(line) for line in Path(args.episodes).read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
+    if command == "report":
+        try:
+            from importlib.metadata import version as _pkg_version
+
+            fb_version = _pkg_version("fusion-bench")
+        except Exception:
+            fb_version = ""
+        subset = _json.loads(Path(args.subset).read_text(encoding="utf-8")) if args.subset else {}
+        config = {
+            "model": args.model,
+            "subset_id": subset.get("subset_id", ""),
+            "subset_path": args.subset,
+            "base_url": "",
+            "fusion_bench_version": fb_version,
+        }
+        report = build_report(episodes, config)
+        write_report(report, Path(args.out))
+        print(f"SWE capability report written to {args.out}")
+        return
+    report = _json.loads(Path(args.report).read_text(encoding="utf-8"))
+    ok, drifts = verify_report(episodes, report)
+    if not ok:
+        for drift in drifts:
+            print(f"[swe-capability-verify] drift: {drift}")
+        raise SystemExit(1)
+    print(f"SWE capability verify: pass ({args.episodes} reproduces {args.report})")
 
 
 async def cmd_harness_bench(args):

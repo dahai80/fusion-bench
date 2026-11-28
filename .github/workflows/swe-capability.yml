@@ -1,0 +1,40 @@
+# Public code capability subset reproducibility gate (issue #74).
+# Monthly: re-download the pinned Multi-SWE-bench sources from the mirror,
+# rebuild the deterministic subset, and diff against the committed
+# subset-v1.json. Any drift (upstream dataset change or selection bug) fails
+# the run. Docker episode runs stay on the data-owner machine
+# (scripts/swe-monthly.sh) — CI has no GPU models or harness checkout.
+name: swe-capability
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 22 1 * *" # 1st of each month, 06:00 CST
+
+jobs:
+  subset-reproducible:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Re-download pinned sources and rebuild subset
+        run: |
+          pip install -e .
+          mkdir -p /tmp/msw-src
+          python - <<'PY'
+          import json, subprocess, pathlib
+          subset = json.load(open("bench/swe-capability/subset-v1.json"))
+          for src in subset["sources"]:
+              url = f"{subset['source_mirror']}/datasets/{subset['source_dataset']}/resolve/main/{src['source_path']}"
+              out = pathlib.Path("/tmp/msw-src") / src["file"]
+              subprocess.run(["curl", "-sL", "--fail", "-A", "fusion-bench", url, "-o", str(out)], check=True)
+              assert out.stat().st_size == src["size"], f"size drift: {src['file']}"
+              print(f"downloaded {src['file']} ({src['size']} bytes)")
+          PY
+      - name: Verify subset reproduces byte-for-byte
+        run: |
+          python -m fusion_bench.cli swe-capability subset --sources /tmp/msw-src --out /tmp/subset-rebuilt.json
+          diff bench/swe-capability/subset-v1.json /tmp/subset-rebuilt.json
+          echo "subset-v1.json reproduces exactly from pinned sources"
