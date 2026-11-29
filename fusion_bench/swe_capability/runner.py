@@ -205,6 +205,30 @@ def generate_patches(
     return patches, failed_ids
 
 
+def _preclone_repos(repos_dir: Path, subset: dict) -> list[str]:
+    """Pre-clone instance repos the harness will need. Direct git->github.com
+    is flaky from some networks (Empty reply); clone via a mirror instead
+    (FUSION_GIT_MIRROR, default ghfast.top). Repos already present are kept —
+    the upstream harness only clones when the dir is missing."""
+    mirror = os.environ.get("FUSION_GIT_MIRROR", "https://ghfast.top/").rstrip("/")
+    repos_dir.mkdir(parents=True, exist_ok=True)
+    cloned = []
+    for inst in subset["instances"]:
+        instance_id = inst["instance_id"]
+        org, repo_name, _ = parse_instance_id(instance_id)
+        dest = repos_dir / org / repo_name
+        if (dest / ".git").exists():
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        url = f"{mirror}/https://github.com/{org}/{repo_name}.git"
+        logger.info("pre-clone %s via %s", instance_id, mirror)
+        result = subprocess.run(["git", "clone", url, str(dest)], capture_output=True, text=True, timeout=1800)
+        if result.returncode != 0:
+            raise RuntimeError(f"pre-clone failed for {org}/{repo_name} via {mirror}: {result.stderr.strip()[-300:]}")
+        cloned.append(instance_id)
+    return cloned
+
+
 def evaluate_patches(
     subset_path: Path,
     sources_dir: Path,
@@ -222,6 +246,7 @@ def evaluate_patches(
     output_dir.mkdir(parents=True, exist_ok=True)
     (workdir / "logs").mkdir(parents=True, exist_ok=True)
     (workdir / "repos").mkdir(parents=True, exist_ok=True)
+    _preclone_repos(workdir / "repos", subset)
     config = {
         "mode": "evaluation",
         "workdir": str(workdir),
