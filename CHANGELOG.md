@@ -17,6 +17,10 @@ source_of_truth:
 
 # Changelog
 
+### v0.4.53 (2026-11-29)
+
+- **Fix #76 — swe-capability runner matches the real upstream harness contract**. First baseline attempt showed `python -m multi_swe_bench.run` does not exist: the upstream harness is evaluation-only (`multi_swe_bench.harness.run_evaluation --config`, applies pre-generated patches in docker). Runner split into two stages — generation (ours: per-instance issue-text prompt via gateway, upstream `patch_files` format `{org, repo, number, fix_patch}`, single-shot default + `generate_fn` hook) and evaluation (upstream batch run; verdicts read from the harness's own `final_report.json` `resolved_ids`, never stdout scraping; instances missing from `submitted_ids` fail loudly instead of scoring zero). `swe-capability run` gains required `--sources` + `--workdir`; stale `ByteDance-Seed` repo URL corrected to `multi-swe-bench/multi-swe-bench`. New tests drive `run_episodes` end-to-end against a stub harness checkout recording argv (993 collected).
+
 ### v0.4.52 (2026-11-29)
 
 - **Feat #75 — repeated-run protocol for office-bench A/B (noise-band gating)**. Evidence: two identical no-skill baselines (temperature 0, seed 42, same engine) flipped 12/32 core tasks — single-run deltas sit inside run-to-run noise. `run_office(..., repeat=N)` runs each core task N times, aggregates majority pass / mean score, keeps raw `repeat_passes`/`repeat_scores` per row (repeat=1 byte-identical legacy shape); `office-bench --repeat` CLI flag. `ab_gate.repeat_flip_rate()` computes the per-task flip band from repeat outcomes; `ab_report` arms gain `lift_claim`/`paired`/`flip_band`/`unstable_tasks_*` — deltas at or below the band report "no lift" instead of a number, single-run deltas are flagged `paired: false`. Engine-side nondeterminism (temperature 0 + fixed seed still flips outcomes) filed upstream as fusion-mlx#1777. Tests: 987 collected (8 new).
