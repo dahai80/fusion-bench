@@ -9,6 +9,11 @@ audience: engineer
 status: draft
 version: 1
 updated: 2026-11-29
+owner: "@dahai"
+source_of_truth:
+  - fusion_bench/swe_capability/subset.py
+  - fusion_bench/swe_capability/runner.py
+  - fusion_bench/swe_capability/report.py
 ---
 
 # Public Code Capability Score — Metric Matrix M1 (issue #74)
