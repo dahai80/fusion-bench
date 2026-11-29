@@ -1075,3 +1075,127 @@ class TestABGate:
         saved = _json.loads((tmp_path / "ab-report.json").read_text())
         assert saved["gate"] == "pass"
         assert (tmp_path / "ab-report.md").is_file()
+
+
+class TestRepeatProtocol:
+    """#75: repeated-run protocol — noise band beats single-run A/B deltas."""
+
+    @staticmethod
+    def _repeat_row(task_id: str, passes: list[bool]) -> dict:
+        valid = [p for p in passes]
+        return {
+            "task_id": task_id,
+            "task_type": "office_xlsx",
+            "steps": 2,
+            "passed": sum(valid) * 2 > len(valid),
+            "score": round(sum(1.0 if p else 0.0 for p in valid) / len(valid), 4),
+            "harness_error": False,
+            "negative_probe": False,
+            "contract_id": "",
+            "repeat": len(passes),
+            "repeat_passes": valid,
+            "repeat_scores": [1.0 if p else 0.0 for p in valid],
+        }
+
+    def test_flip_rate_single_run_is_none(self):
+        from fusion_bench.office_bench.ab_gate import repeat_flip_rate
+
+        rows = [TestABGate._core_row(True)]
+        assert repeat_flip_rate(rows) == (None, [])
+
+    def test_flip_rate_counts_unstable_tasks(self):
+        from fusion_bench.office_bench.ab_gate import repeat_flip_rate
+
+        rows = [
+            self._repeat_row("t1", [True, True]),
+            self._repeat_row("t2", [True, False]),
+            self._repeat_row("t3", [False, False, True]),
+            TestABGate._probe_row("n1", True),
+        ]
+        rate, unstable = repeat_flip_rate(rows)
+        assert rate == 0.6667
+        assert unstable == ["t2", "t3"]
+
+    def test_delta_below_band_reports_no_lift(self):
+        from fusion_bench.office_bench.ab_gate import ab_report, render_markdown
+
+        # flip band 0.5 on both sides; delta 0.25 sits inside the band
+        pre = [self._repeat_row("t1", [True, True]), self._repeat_row("t2", [True, False])]
+        post = [
+            self._repeat_row("t1", [True, True]),
+            self._repeat_row("t2", [True, True]),
+            self._repeat_row("t3", [False, True]),
+        ]
+        report = ab_report({"skill": {"pre": pre, "post": post}})
+        arm = report["arms"]["skill"]
+        assert arm["paired"] is True
+        assert arm["flip_band"] == 0.5
+        assert arm["lift_claim"] == "no lift"
+        assert "no lift" in render_markdown(report)
+
+    def test_delta_above_band_reports_number(self):
+        from fusion_bench.office_bench.ab_gate import ab_report
+
+        pre = [self._repeat_row("t1", [False, False]), self._repeat_row("t2", [False, False])]
+        post = [self._repeat_row("t1", [True, True]), self._repeat_row("t2", [True, True])]
+        arm = ab_report({"skill": {"pre": pre, "post": post}})["arms"]["skill"]
+        assert arm["flip_band"] == 0.0
+        assert arm["lift_claim"] == 1.0
+
+    def test_single_run_delta_flagged_unpaired(self):
+        from fusion_bench.office_bench.ab_gate import ab_report
+
+        runs = {"skill": {"pre": [TestABGate._core_row(False)], "post": [TestABGate._core_row(True)]}}
+        arm = ab_report(runs)["arms"]["skill"]
+        assert arm["paired"] is False
+        assert arm["flip_band"] is None
+        assert arm["lift_claim"] == arm["task_delta"]
+
+    def test_aggregate_repeats_majority_and_mean(self):
+        from fusion_bench.office_bench.runner import _aggregate_repeats
+
+        def row(passed, harness_error=False):
+            return {
+                "task_id": "t",
+                "passed": passed,
+                "score": 1.0 if passed else 0.0,
+                "harness_error": harness_error,
+                "run_error": "",
+                "verify_detail": "d",
+                "tokens_in": 10,
+                "tokens_out": 5,
+                "wall_s": 1.0,
+            }
+
+        agg = _aggregate_repeats([row(True), row(False), row(True)])
+        assert agg["passed"] is True
+        assert agg["score"] == 0.6667
+        assert agg["repeat_passes"] == [True, False, True]
+        assert agg["harness_error"] is False
+
+    def test_aggregate_single_repeat_row_unchanged(self):
+        from fusion_bench.office_bench.runner import _aggregate_repeats
+
+        original = TestABGate._core_row(True)
+        assert _aggregate_repeats([original]) == original
+
+    def test_aggregate_all_harness_errors_stays_failed(self):
+        from fusion_bench.office_bench.runner import _aggregate_repeats
+
+        def row():
+            return {
+                "task_id": "t",
+                "passed": False,
+                "score": 0.0,
+                "harness_error": True,
+                "run_error": "engine unreachable",
+                "verify_detail": "d",
+                "tokens_in": 0,
+                "tokens_out": 0,
+                "wall_s": 0.0,
+            }
+
+        agg = _aggregate_repeats([row(), row()])
+        assert agg["passed"] is False
+        assert agg["harness_error"] is True
+        assert agg["repeat"] == 2

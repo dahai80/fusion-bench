@@ -217,6 +217,12 @@ def main():
         help="Allow the runner to restart fusion-mlx on probe failure (opt-in; never touches a shared engine by default; #60)",
     )
     ob_parser.add_argument("--out", default="", help="Output directory (default: benchmarks/results/office-bench)")
+    ob_parser.add_argument(
+        "--repeat",
+        type=int,
+        default=1,
+        help="Repeats per core task, majority/mean aggregated; enables the #75 noise protocol (default 1)",
+    )
     ob_parser.set_defaults(func=lambda a: None)
 
     # ab-gate (#69) — C4 contract-gated skill A/B report over office-bench runs
@@ -982,8 +988,12 @@ async def cmd_office_bench(args):
     # an explicit opt-in for isolated benchmarking.
     mlx_url = args.mlx_url or ("http://127.0.0.1:11434/v1" if args.direct_engine else "http://127.0.0.1:11432/v1")
     out = Path(args.out) if args.out else Path("benchmarks") / "results" / "office-bench"
-    print(f"Office-bench: model={args.model} mlx={mlx_url} babysit={args.babysit_engine} out={out}")
-    summary = await run_office(mlx_url=mlx_url, model=args.model, out_dir=out, babysit=args.babysit_engine)
+    print(
+        f"Office-bench: model={args.model} mlx={mlx_url} babysit={args.babysit_engine} repeat={args.repeat} out={out}"
+    )
+    summary = await run_office(
+        mlx_url=mlx_url, model=args.model, out_dir=out, babysit=args.babysit_engine, repeat=args.repeat
+    )
     arm = summary["arms"]["fusion-harness"]
     print(
         json.dumps(

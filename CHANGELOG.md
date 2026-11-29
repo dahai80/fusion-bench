@@ -7,7 +7,7 @@ doc_type: changelog
 title: { zh: "Fusion-Bench 变更日志", en: "Fusion-Bench Changelog" }
 audience: engineer
 status: draft
-version: 0.4.51
+version: 0.4.52
 updated: 2026-11-28
 owner: "@dahai"
 source_of_truth:
@@ -16,6 +16,10 @@ source_of_truth:
 ---
 
 # Changelog
+
+### v0.4.52 (2026-11-29)
+
+- **Feat #75 — repeated-run protocol for office-bench A/B (noise-band gating)**. Evidence: two identical no-skill baselines (temperature 0, seed 42, same engine) flipped 12/32 core tasks — single-run deltas sit inside run-to-run noise. `run_office(..., repeat=N)` runs each core task N times, aggregates majority pass / mean score, keeps raw `repeat_passes`/`repeat_scores` per row (repeat=1 byte-identical legacy shape); `office-bench --repeat` CLI flag. `ab_gate.repeat_flip_rate()` computes the per-task flip band from repeat outcomes; `ab_report` arms gain `lift_claim`/`paired`/`flip_band`/`unstable_tasks_*` — deltas at or below the band report "no lift" instead of a number, single-run deltas are flagged `paired: false`. Engine-side nondeterminism (temperature 0 + fixed seed still flips outcomes) filed upstream as fusion-mlx#1777. Tests: 987 collected (8 new).
 
 ### v0.4.51 (2026-11-29)
 

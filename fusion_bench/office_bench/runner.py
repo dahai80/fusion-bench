@@ -337,6 +337,33 @@ async def _run_probe_family(
         )
 
 
+def _aggregate_repeats(rows: list[dict]) -> dict:
+    """Repeated-run protocol (issue #75): N repeats per task, majority pass /
+    mean score, raw outcomes kept in repeat_passes/repeat_scores so ab_gate
+    can compute the per-task flip band. repeat == 1 returns the row unchanged
+    (byte-identical legacy shape)."""
+    if len(rows) == 1:
+        return rows[0]
+    agg = dict(rows[0])
+    agg["repeat"] = len(rows)
+    agg["repeat_passes"] = [r["passed"] for r in rows]
+    agg["repeat_scores"] = [r["score"] for r in rows]
+    valid = [r for r in rows if not r["harness_error"]]
+    if not valid:
+        logger.warning("task %s: all %d repeats are harness errors", rows[0]["task_id"], len(rows))
+        return agg
+    passes = [r["passed"] for r in valid]
+    agg["passed"] = sum(passes) * 2 > len(passes)
+    agg["score"] = round(sum(r["score"] for r in valid) / len(valid), 4)
+    agg["verify_detail"] = f"majority of {len(valid)}/{len(rows)} repeats; last detail: {valid[-1]['verify_detail']}"
+    agg["run_error"] = next((r["run_error"] for r in valid if r["run_error"]), "")
+    agg["harness_error"] = False
+    agg["tokens_in"] = sum(r["tokens_in"] for r in rows)
+    agg["tokens_out"] = sum(r["tokens_out"] for r in rows)
+    agg["wall_s"] = round(sum(r["wall_s"] for r in rows), 2)
+    return agg
+
+
 async def run_office(
     mlx_url: str,
     model: str,
@@ -345,6 +372,7 @@ async def run_office(
     babysit: bool = False,
     skill_prompt: str = "",
     skill_name: str = "",
+    repeat: int = 1,
 ) -> dict:
     # Candidate-skill injection (fusion-bench#71, fusion-skills#15): the
     # experiment arm, not a harness builtin — harness_injection_audit()
@@ -352,32 +380,35 @@ async def run_office(
     system_prompt = SYSTEM_PROMPT + ("\n\n" + skill_prompt if skill_prompt else "")
     client = ModelClient(base_url=mlx_url, model=model)
     out_dir.mkdir(parents=True, exist_ok=True)
+    # Repeated-run protocol (issue #75): single-run A/B deltas sit inside the
+    # run-to-run noise band (12/32 core tasks flipped across identical
+    # baselines at temperature 0 + fixed seed). repeat > 1 runs each core task
+    # N times and aggregates by majority/mean; ab_gate derives the flip band
+    # from the raw repeat outcomes.
+    repeat = max(1, int(repeat))
     run_id = f"office-{uuid.uuid4().hex[:8]}"
     results: list[dict] = []
-    for idx, task in enumerate(OFFICE_TASKS, start=1):
+
+    async def _run_core_once(task, repeat_idx) -> dict:
         engine_ok = ensure_engine(mlx_url, babysit=babysit)
         if not engine_ok:
             logger.error("task %s skipped: engine unreachable, no babysit (#60)", task.task_id)
-            results.append(
-                {
-                    "task_id": task.task_id,
-                    "task_type": task.task_type,
-                    "app": task.app,
-                    "steps": task.steps,
-                    "passed": False,
-                    "score": 0.0,
-                    "verify_detail": "engine unreachable, no babysit binary/opt-in",
-                    "run_error": "engine unreachable",
-                    "harness_error": True,
-                    "tokens_in": 0,
-                    "tokens_out": 0,
-                    "wall_s": 0.0,
-                    "model": model,
-                }
-            )
-            (out_dir / "results.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
-            continue
-        workspace = out_dir / "workspaces" / task.task_id
+            return {
+                "task_id": task.task_id,
+                "task_type": task.task_type,
+                "app": task.app,
+                "steps": task.steps,
+                "passed": False,
+                "score": 0.0,
+                "verify_detail": "engine unreachable, no babysit binary/opt-in",
+                "run_error": "engine unreachable",
+                "harness_error": True,
+                "tokens_in": 0,
+                "tokens_out": 0,
+                "wall_s": 0.0,
+                "model": model,
+            }
+        workspace = out_dir / "workspaces" / (task.task_id if repeat == 1 else f"{task.task_id}-r{repeat_idx}")
         task.materialize(workspace)
         runner = FusionHarnessRunner(RetryingClient(client), max_steps=max_steps, system_prompt=SYSTEM_PROMPT)
         result = await runner.run(to_harness_task(task), workspace)
@@ -408,31 +439,33 @@ async def run_office(
                 task.task_id,
             )
             score, detail = 0.0, "harness-error: model never responded (tokens_in=0, tokens_out=0)"
-        results.append(
-            {
-                "task_id": task.task_id,
-                "task_type": task.task_type,
-                "app": task.app,
-                "steps": task.steps,
-                "passed": score >= 1.0,
-                "score": score,
-                "verify_detail": detail,
-                "run_error": result.error or "",
-                "harness_error": harness_error,
-                "tokens_in": result.tokens_in,
-                "tokens_out": result.tokens_out,
-                "wall_s": round(result.wall_s, 2),
-                "contract_id": task.contract_id,
-                "model": model,
-            }
-        )
+        return {
+            "task_id": task.task_id,
+            "task_type": task.task_type,
+            "app": task.app,
+            "steps": task.steps,
+            "passed": score >= 1.0,
+            "score": score,
+            "verify_detail": detail,
+            "run_error": result.error or "",
+            "harness_error": harness_error,
+            "tokens_in": result.tokens_in,
+            "tokens_out": result.tokens_out,
+            "wall_s": round(result.wall_s, 2),
+            "contract_id": task.contract_id,
+            "model": model,
+        }
+
+    for idx, task in enumerate(OFFICE_TASKS, start=1):
+        rows = [await _run_core_once(task, r) for r in range(repeat)]
+        results.append(_aggregate_repeats(rows))
         logger.info(
             "office task %d/%d %s passed=%s detail=%s",
             idx,
             len(OFFICE_TASKS),
             task.task_id,
             results[-1]["passed"],
-            detail,
+            results[-1]["verify_detail"],
         )
         (out_dir / "results.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
     # Trust probe families (#64 over-trigger, #65 refusal + robustness), each
