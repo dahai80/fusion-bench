@@ -1,7 +1,7 @@
 """Public code-capability score (Multi-SWE-bench, metric matrix M1, issue #74).
 
 Real docker-episode resolution rate over a deterministic published subset of
-ByteDance-Seed/Multi-SWE-bench (Java/Go/Rust). No synthetic numbers: the rate
+multi-swe-bench/multi-swe-bench (Java/Go/Rust). No synthetic numbers: the rate
 publishes only when the episode count meets the sufficiency floor, otherwise
 "insufficient". See docs/swe-capability-spec-74.md.
 """

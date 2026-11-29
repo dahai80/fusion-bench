@@ -7,7 +7,7 @@ doc_type: changelog
 title: { zh: "Fusion-Bench 变更日志", en: "Fusion-Bench Changelog" }
 audience: engineer
 status: draft
-version: 0.4.52
+version: 0.4.53
 updated: 2026-11-28
 owner: "@dahai"
 source_of_truth:
@@ -16,6 +16,10 @@ source_of_truth:
 ---
 
 # Changelog
+
+### v0.4.53 (2026-11-29)
+
+- **Fix #76 — swe-capability runner matches the real upstream harness contract**. First baseline attempt showed `python -m multi_swe_bench.run` does not exist: the upstream harness is evaluation-only (`multi_swe_bench.harness.run_evaluation --config`, applies pre-generated patches in docker). Runner split into two stages — generation (ours: per-instance issue-text prompt via gateway, upstream `patch_files` format `{org, repo, number, fix_patch}`, single-shot default + `generate_fn` hook) and evaluation (upstream batch run; verdicts read from the harness's own `final_report.json` `resolved_ids`, never stdout scraping; instances missing from `submitted_ids` fail loudly instead of scoring zero). `swe-capability run` gains required `--sources` + `--workdir`; stale `ByteDance-Seed` repo URL corrected to `multi-swe-bench/multi-swe-bench`. New tests drive `run_episodes` end-to-end against a stub harness checkout recording argv (993 collected).
 
 ### v0.4.52 (2026-11-29)
 
@@ -74,6 +78,10 @@ source_of_truth:
 
 - **Feat #56 — FusionOffice-Bench office-domain eval (flywheel gate)**. New `fusion_bench/office_bench/` + `fusion-bench office-bench` CLI: 32 file-level office tasks across `office_xlsx` / `office_docx` / `office_pptx` (apps x steps difficulty axis, steps 1-3), graded by deterministic structural validators vendored from fusion-trainer#90 (`validators.py`, pure-stdlib zipfile + ElementTree over OOXML: xlsx openable-zip + required sheets + formula policy require/strict with openpyxl absolute-`/xl/` rels handling; docx required-section substrings; pptx min-slides + required titles — grading never calls a model). Seed files are generated deterministically by executing per-task python snippets under the repo-root venv (`seedgen.py`; office libs live there, CI without it skips seed-dependent tests). Runner = `harness_bench.FusionHarnessRunner` + `RetryingClient` + office SYSTEM_PROMPT variant reworded off the fusion-mlx#1665 crash path, per-task engine babysit (probe → `fusion-sv restart` → `start.sh` fallback) with no-LLM-traffic task re-run and per-task result checkpointing — survives the engine death flaps observed under fusion-lsa RULER co-tenancy. Summary emitted in the fusion-eval layout and ingested unchanged by `ft flywheel record`. Live baseline on the pinned model (Qwen3.5-4B @ :11434, direct, engine-keyed): **20/32 = 0.625** — office_xlsx 8/12 (0.667), office_docx 7/10 (0.700), office_pptx 5/10 (0.500); recorded as `office-baseline` in the fusion-trainer flywheel registry (`ft flywheel status` now shows all three office by_type axes; first non-code-repair domain in the registry). Report: `benchmarks/results/office-bench/{summary,results}.json`; design doc `docs/design-office-bench-56.md`. 20 tests (892 collected).
 
+
+### v0.4.53 (2026-11-29)
+
+- **Fix #76 — swe-capability runner invoked a nonexistent upstream CLI; episodes could never run**. Found during the first baseline attempt: upstream has no `python -m multi_swe_bench.run` module — the real entrypoint is `python -m multi_swe_bench.harness.run_evaluation --config <json>` (batch evaluation of pre-generated patch files; generation is not part of the upstream harness). The runner also pinned a stale repo URL (`ByteDance-Seed/Multi-SWE-bench` moved to the `multi-swe-bench` org). Rewritten as an honest two-stage adapter: **stage 1 generation (ours)** — per-instance prompt from the pinned dataset row's issue text (title+body) over the OpenAI-compatible gateway endpoint (`--base-url`, default `FUSION_MLX_URL`/`:11432`), emitting upstream patch_files format `{org, repo, number, fix_patch}`; the default single-shot generator is a deliberately weak floor and `generate_fn` accepts an agentic replacement. **stage 2 evaluation (upstream)** — writes the harness config (patch_files + the subset's pinned dataset JSONLs), invokes `run_evaluation --config` in the checkout, and reads per-instance verdicts from the harness's own `final_report.json` (`resolved_ids`); stdout scraping removed. Fail-loud contract preserved and extended: subset/source drift, empty patches, missing `final_report.json`, and any subset instance absent from `submitted_ids` all raise (no silent scoring). `parse_instance_id` bridges the dataset id `<org>__<repo>-<number>` to upstream report ids `{org}/{repo}:pr-{number}`. CLI: `swe-capability run` gains required `--sources` and optional `--workdir`; `scripts/swe-monthly.sh` passes both. Harness-checkout validation now requires `multi_swe_bench/harness/` to exist. 20 tests (990 collected).
 
 zh — 版本号以 `pyproject.toml` 为单一事实源，由 `scripts/release.sh` 保持 git tag、GitHub Release 与代码内版本一致。此处保留近期条目，完整历史见 [README.md](README.md) 的 Changelog 一节。en — the version in `pyproject.toml` is the single source of truth, kept aligned with the git tag, the GitHub Release and in-code versions by `scripts/release.sh`. This file keeps recent entries; the full history lives in the Changelog section of [README.md](README.md).
 

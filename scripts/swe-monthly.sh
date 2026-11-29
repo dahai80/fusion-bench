@@ -28,7 +28,8 @@ echo "swe-capability: subset reproduces from pinned sources"
 
 if [ -n "${FUSION_MSW_HARNESS:-}" ] && [ -n "${SWE_MODEL:-}" ]; then
     "$PY" -m fusion_bench.cli swe-capability run \
-        --subset "$SUBSET" --model "$SWE_MODEL" --out bench/swe-capability/episodes.jsonl
+        --subset "$SUBSET" --model "$SWE_MODEL" --sources "$SRC_DIR" \
+        --workdir /tmp/msw-eval --out bench/swe-capability/episodes.jsonl
     "$PY" -m fusion_bench.cli swe-capability report \
         --episodes bench/swe-capability/episodes.jsonl --subset "$SUBSET" \
         --model "$SWE_MODEL" --out bench/swe-capability

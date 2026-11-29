@@ -275,6 +275,16 @@ def main():
     s_run.add_argument(
         "--base-url", default=None, help="OpenAI-compatible endpoint (default FUSION_MLX_URL or gateway :11432)"
     )
+    s_run.add_argument(
+        "--sources",
+        required=True,
+        help="Directory holding the subset's pinned dataset JSONLs (feeds generation + harness)",
+    )
+    s_run.add_argument(
+        "--workdir",
+        default="/tmp/msw-eval",
+        help="Scratch dir for patches, harness config and reports (default /tmp/msw-eval)",
+    )
     s_report = swe_sub.add_parser("report", help="Build the capability report from real episode rows")
     s_report.add_argument("--episodes", required=True, help="Episodes jsonl written by `swe-capability run`")
     s_report.add_argument("--subset", default="", help="Subset json path (recorded in the config block)")
@@ -1110,7 +1120,14 @@ def cmd_swe_capability(args):
         print(f"SWE capability subset written to {args.out} ({len(doc['instances'])} instances)")
         return
     if command == "run":
-        rows = run_episodes(Path(args.subset), args.model, Path(args.out), base_url=args.base_url)
+        rows = run_episodes(
+            Path(args.subset),
+            args.model,
+            Path(args.out),
+            base_url=args.base_url,
+            sources_dir=Path(args.sources),
+            workdir=Path(args.workdir),
+        )
         print(f"SWE episodes written to {args.out} ({len(rows)} rows)")
         return
     episodes = [

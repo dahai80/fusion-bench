@@ -25,7 +25,7 @@ Run, benchmark, and auto-tune AI models on Apple Silicon — entirely local, no 
 
 [![Python](https://img.shields.io/badge/Python-3.12+-3776AB.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-987-success.svg)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-993-success.svg)](tests/)
 [![CI](https://github.com/dahai80/fusion-bench/actions/workflows/ci.yml/badge.svg)](https://github.com/dahai80/fusion-bench/actions/workflows/ci.yml)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 
@@ -462,6 +462,10 @@ scripts/release.sh
 [Apache License 2.0](LICENSE)
 
 ## Changelog
+
+### v0.4.53 (2026-11-29)
+
+- **Fix #76 — swe-capability runner matches the real upstream harness contract**. First baseline attempt showed `python -m multi_swe_bench.run` does not exist: the upstream harness is evaluation-only (`multi_swe_bench.harness.run_evaluation --config`, applies pre-generated patches in docker). Runner split into two stages — generation (ours: per-instance issue-text prompt via gateway, upstream `patch_files` format `{org, repo, number, fix_patch}`, single-shot default + `generate_fn` hook) and evaluation (upstream batch run; verdicts read from the harness's own `final_report.json` `resolved_ids`, never stdout scraping; instances missing from `submitted_ids` fail loudly instead of scoring zero). `swe-capability run` gains required `--sources` + `--workdir`; stale `ByteDance-Seed` repo URL corrected to `multi-swe-bench/multi-swe-bench`. New tests drive `run_episodes` end-to-end against a stub harness checkout recording argv (993 collected).
 
 ### v0.4.52 (2026-11-29)
 
