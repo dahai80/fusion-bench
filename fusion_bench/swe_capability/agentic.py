@@ -59,7 +59,7 @@ def _chat(base_url: str, model: str, messages: list[dict]) -> str:
             timeout=900.0,
         )
         if response.status_code in (429, 500, 502, 503, 504) and attempt < 3:
-            delay = 10.0 * (2 ** attempt)
+            delay = 10.0 * (2**attempt)
             logger.warning("chat attempt %d got %d — retrying in %.0fs", attempt + 1, response.status_code, delay)
             time.sleep(delay)
             continue
@@ -182,11 +182,7 @@ class AgenticGenerator:
             # second extraction pass (already-stripped names no longer match).
             members = tar.getmembers()
             prefix = members[0].name.split("/")[0] + "/"
-            plan = [
-                (m, m.name[len(prefix):])
-                for m in members
-                if m.name.startswith(prefix) and m.name != prefix[:-1]
-            ]
+            plan = [(m, m.name[len(prefix) :]) for m in members if m.name.startswith(prefix) and m.name != prefix[:-1]]
             for dest in (pristine, workspace):
                 for m, rel in plan:
                     m.name = rel
@@ -277,7 +273,7 @@ class AgenticGenerator:
                 obs_text += (
                     f"\n\n[system] Budget check: {self.max_rounds - round_no} rounds left. "
                     "Stop investigating. Apply your fix NOW with replace_file "
-                    '(or write_file for small files), then call finish.'
+                    "(or write_file for small files), then call finish."
                 )
                 logger.info("agent %s round %d: deadline notice issued", row["instance_id"], round_no)
             if repeats >= 1:
