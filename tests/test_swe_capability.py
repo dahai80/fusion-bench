@@ -278,10 +278,31 @@ class TestRunner:
         }
         subset_path = tmp_path / "subset.json"
         subset_path.write_text(json.dumps(subset))
-        patches = generate_patches(
+        patches, failed = generate_patches(
             subset_path, src, tmp_path / "p.jsonl", "m", generate_fn=lambda p, row: "diff --git a/x"
         )
         assert patches == [{"org": "a", "repo": "b", "number": 9, "fix_patch": "diff --git a/x"}]
+        assert failed == []
+
+    def test_generate_patches_records_model_failure_and_continues(self, tmp_path):
+        src = tmp_path / "src"
+        src.mkdir()
+        (src / "go__a__b_dataset.jsonl").write_text(
+            json.dumps({"instance_id": "a__b-9", "title": "t", "body": "b"}) + "\n"
+        )
+        subset = {
+            "instances": [{"instance_id": "a__b-9", "lang": "go", "repo": "b"}],
+            "sources": [{"file": "go__a__b_dataset.jsonl"}],
+        }
+        subset_path = tmp_path / "subset.json"
+        subset_path.write_text(json.dumps(subset))
+
+        def failing_gen(prompt, row):
+            raise RuntimeError("agent produced no file edits for a__b-9")
+
+        patches, failed = generate_patches(subset_path, src, tmp_path / "p.jsonl", "m", generate_fn=failing_gen)
+        assert patches == []
+        assert failed == ["a__b-9"]
 
     def test_generate_missing_row_fails_loud(self, tmp_path):
         src = tmp_path / "src"
@@ -305,9 +326,11 @@ class TestAgenticGenerator:
 
         assert _parse_action('{"action": "finish"}') == {"action": "finish"}
         assert _parse_action('prose {"action": "read_file", "path": "a/b"} tail')["path"] == "a/b"
+        # Concatenated actions: only the FIRST object counts.
+        assert _parse_action('{"action": "finish"}{"action": "read_file"}')["action"] == "finish"
         with pytest.raises(RuntimeError, match="no JSON"):
             _parse_action("no json here")
-        with pytest.raises(RuntimeError, match="no action key"):
+        with pytest.raises(RuntimeError, match="no usable action"):
             _parse_action('{"kind": "finish"}')
 
     def test_safe_path_blocks_escape(self, tmp_path):

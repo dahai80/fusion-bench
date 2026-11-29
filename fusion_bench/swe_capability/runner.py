@@ -166,8 +166,14 @@ def generate_patches(
     model: str,
     base_url: str | None = None,
     generate_fn=None,
-) -> list[dict]:
-    """Stage 1 — produce upstream-format patch rows for every subset instance."""
+) -> tuple[list[dict], list[str]]:
+    """Stage 1 — produce upstream-format patch rows for every subset instance.
+
+    Returns (patches, failed_instance_ids). A model that cannot produce a patch
+    for an instance is a benchmark RESULT (unsubmitted = unresolved), not an
+    infrastructure error — it is recorded and the batch continues. Environment
+    and contract errors still raise.
+    """
     subset = json.loads(Path(subset_path).read_text(encoding="utf-8"))
     rows = load_source_rows(subset, sources_dir)
     base_url = base_url or os.environ.get("FUSION_MLX_URL", "http://localhost:11432/v1")
@@ -175,22 +181,28 @@ def generate_patches(
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     patches = []
+    failed_ids = []
     for inst in subset["instances"]:
         instance_id = inst["instance_id"]
         row = rows.get(instance_id)
         if row is None:
             raise ValueError(f"instance {instance_id!r} not found in pinned sources — subset/source drift")
         logger.info("generate: %s model=%s", instance_id, model)
-        fix_patch = gen(_SINGLE_SHOT_PROMPT.format(issue=_issue_text(row)), row)
-        if not str(fix_patch).strip():
-            raise RuntimeError(f"generator returned an empty patch for {instance_id}")
+        try:
+            fix_patch = gen(_SINGLE_SHOT_PROMPT.format(issue=_issue_text(row)), row)
+            if not str(fix_patch).strip():
+                raise RuntimeError(f"generator returned an empty patch for {instance_id}")
+        except Exception as exc:
+            logger.error("generation failed for %s: %s", instance_id, exc)
+            failed_ids.append(instance_id)
+            continue
         org, repo, number = parse_instance_id(instance_id)
         patches.append({"org": org, "repo": repo, "number": number, "fix_patch": str(fix_patch)})
     with open(out_path, "w", encoding="utf-8") as fh:
         for patch in patches:
             fh.write(json.dumps(patch) + "\n")
-    logger.info("patches written: %d -> %s", len(patches), out_path)
-    return patches
+    logger.info("patches written: %d (failed: %d) -> %s", len(patches), len(failed_ids), out_path)
+    return patches, failed_ids
 
 
 def evaluate_patches(
@@ -268,8 +280,15 @@ def run_episodes(
     sources_dir = Path(sources_dir)
     workdir = Path(workdir) if workdir is not None else Path("/tmp/msw-eval")
     patch_files = workdir / "patches" / "model-patches.jsonl"
-    generate_patches(subset_path, sources_dir, patch_files, model, base_url=base_url, generate_fn=generate_fn)
-    final_report = evaluate_patches(subset_path, sources_dir, patch_files, workdir / "eval", harness_dir=harness_dir)
+    patches, failed_ids = generate_patches(
+        subset_path, sources_dir, patch_files, model, base_url=base_url, generate_fn=generate_fn
+    )
+    if patches:
+        final_report = evaluate_patches(subset_path, sources_dir, patch_files, workdir / "eval", harness_dir=harness_dir)
+    else:
+        # Nothing submitted — all instances are generation failures; no docker run.
+        logger.warning("no patches produced — skipping upstream evaluation entirely")
+        final_report = {"resolved_ids": [], "submitted_ids": []}
     resolved_ids = set(final_report.get("resolved_ids") or [])
     submitted_ids = set(final_report.get("submitted_ids") or [])
     ran_at = datetime.now(UTC).isoformat()
@@ -277,6 +296,24 @@ def run_episodes(
     for inst in subset["instances"]:
         instance_id = inst["instance_id"]
         expected = _report_id(instance_id)
+        if instance_id in failed_ids:
+            # No patch produced — unsubmitted = unresolved by definition.
+            rows.append(
+                {
+                    "instance_id": instance_id,
+                    "lang": inst["lang"],
+                    "repo": inst.get("repo", ""),
+                    "model": model,
+                    "generator": generator,
+                    "resolved": False,
+                    "generation_failed": True,
+                    "ran_at": ran_at,
+                    "harness": HARNESS_REPO_URL,
+                }
+            )
+            with open(out_path, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(rows[-1]) + "\n")
+            continue
         if expected not in submitted_ids:
             raise RuntimeError(
                 f"instance {instance_id} (report id {expected}) missing from upstream final_report "

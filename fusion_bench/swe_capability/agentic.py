@@ -69,25 +69,31 @@ def _chat(base_url: str, model: str, messages: list[dict]) -> str:
 
 
 def _parse_action(content: str) -> dict:
-    start, end = content.find("{"), content.rfind("}")
-    if start == -1 or end <= start:
+    start = content.find("{")
+    if start == -1:
         raise RuntimeError(f"agent reply carries no JSON object: {content[:200]!r}")
-    raw = content[start : end + 1]
-    action = None
-    for candidate in (
-        raw,
-        re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", raw),
-        re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", raw).replace("\n", "\\n").replace("\t", "\\t"),
-    ):
-        try:
-            action = json.loads(candidate, strict=False)
-            break
-        except ValueError:
-            continue
+    # Models concatenate actions ({...}{...}) — decode only the FIRST object.
+    try:
+        action, _ = json.JSONDecoder().raw_decode(content[start:])
+    except ValueError:
+        action = None
     if action is None:
-        raise RuntimeError(f"agent reply is not valid JSON: {content[:200]!r}")
+        # Lenient fallback: escape-forgiving parse of the first {...last} span
+        # (regex escapes like \., raw control chars).
+        end = content.rfind("}")
+        raw = content[start : end + 1] if end > start else content[start:]
+        for candidate in (
+            raw,
+            re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", raw),
+            re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", raw).replace("\n", "\\n").replace("\t", "\\t"),
+        ):
+            try:
+                action = json.loads(candidate, strict=False)
+                break
+            except ValueError:
+                continue
     if not isinstance(action, dict) or "action" not in action:
-        raise RuntimeError(f"agent reply has no action key: {content[:200]!r}")
+        raise RuntimeError(f"agent reply has no usable action: {content[:200]!r}")
     return action
 
 
