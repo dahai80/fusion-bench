@@ -171,7 +171,7 @@ def generate_patches(
     subset = json.loads(Path(subset_path).read_text(encoding="utf-8"))
     rows = load_source_rows(subset, sources_dir)
     base_url = base_url or os.environ.get("FUSION_MLX_URL", "http://localhost:11432/v1")
-    gen = generate_fn or (lambda prompt: default_generate(prompt, model, base_url))
+    gen = generate_fn or (lambda prompt, row: default_generate(prompt, model, base_url))
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     patches = []
@@ -181,7 +181,7 @@ def generate_patches(
         if row is None:
             raise ValueError(f"instance {instance_id!r} not found in pinned sources — subset/source drift")
         logger.info("generate: %s model=%s", instance_id, model)
-        fix_patch = gen(_SINGLE_SHOT_PROMPT.format(issue=_issue_text(row)))
+        fix_patch = gen(_SINGLE_SHOT_PROMPT.format(issue=_issue_text(row)), row)
         if not str(fix_patch).strip():
             raise RuntimeError(f"generator returned an empty patch for {instance_id}")
         org, repo, number = parse_instance_id(instance_id)
@@ -256,6 +256,7 @@ def run_episodes(
     sources_dir: Path | None = None,
     workdir: Path | None = None,
     generate_fn=None,
+    generator: str = "single-shot",
 ) -> list[dict]:
     """Generate patches (ours) then evaluate via the upstream harness; emit episode rows."""
     subset_path = Path(subset_path)
@@ -287,6 +288,7 @@ def run_episodes(
                 "lang": inst["lang"],
                 "repo": inst.get("repo", ""),
                 "model": model,
+                "generator": generator,
                 "resolved": expected in resolved_ids,
                 "ran_at": ran_at,
                 "harness": HARNESS_REPO_URL,

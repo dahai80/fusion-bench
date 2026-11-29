@@ -212,7 +212,7 @@ class TestRunner:
         subset_path.write_text(json.dumps(subset))
         gen_prompts = []
 
-        def fake_generate(prompt):
+        def fake_generate(prompt, row):
             gen_prompts.append(prompt)
             return "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n-x\n+y\n"
 
@@ -257,7 +257,7 @@ class TestRunner:
                 sources_dir=src,
                 workdir=tmp_path / "wd",
                 harness_dir=harness,
-                generate_fn=lambda p: "diff",
+                generate_fn=lambda p, row: "diff",
             )
 
     def test_sources_required(self, tmp_path):
@@ -278,7 +278,9 @@ class TestRunner:
         }
         subset_path = tmp_path / "subset.json"
         subset_path.write_text(json.dumps(subset))
-        patches = generate_patches(subset_path, src, tmp_path / "p.jsonl", "m", generate_fn=lambda p: "diff --git a/x")
+        patches = generate_patches(
+            subset_path, src, tmp_path / "p.jsonl", "m", generate_fn=lambda p, row: "diff --git a/x"
+        )
         assert patches == [{"org": "a", "repo": "b", "number": 9, "fix_patch": "diff --git a/x"}]
 
     def test_generate_missing_row_fails_loud(self, tmp_path):
@@ -292,4 +294,168 @@ class TestRunner:
         subset_path = tmp_path / "subset.json"
         subset_path.write_text(json.dumps(subset))
         with pytest.raises(ValueError, match="drift"):
-            generate_patches(subset_path, src, tmp_path / "p.jsonl", "m", generate_fn=lambda p: "d")
+            generate_patches(subset_path, src, tmp_path / "p.jsonl", "m", generate_fn=lambda p, row: "d")
+
+
+class TestAgenticGenerator:
+    """#74 M1: agentic repo-context generator (tool loop, diff from file edits)."""
+
+    def test_parse_action(self):
+        from fusion_bench.swe_capability.agentic import _parse_action
+
+        assert _parse_action('{"action": "finish"}') == {"action": "finish"}
+        assert _parse_action('prose {"action": "read_file", "path": "a/b"} tail')["path"] == "a/b"
+        with pytest.raises(RuntimeError, match="no JSON"):
+            _parse_action("no json here")
+        with pytest.raises(RuntimeError, match="no action key"):
+            _parse_action('{"kind": "finish"}')
+
+    def test_safe_path_blocks_escape(self, tmp_path):
+        from fusion_bench.swe_capability.agentic import _safe_path
+
+        assert _safe_path(tmp_path, "src/a.go") == tmp_path / "src/a.go"
+        with pytest.raises(RuntimeError, match="escapes"):
+            _safe_path(tmp_path, "../x")
+        with pytest.raises(RuntimeError, match="escapes"):
+            _safe_path(tmp_path, "/etc/passwd")
+
+    def test_git_diff_headers_rewritten(self, tmp_path):
+        from fusion_bench.swe_capability.agentic import _git_diff
+
+        pristine = tmp_path / "pristine"
+        ws = tmp_path / "workspace"
+        pristine.mkdir()
+        ws.mkdir()
+        (pristine / "f.txt").write_text("a\n")
+        (ws / "f.txt").write_text("b\n")
+        diff = _git_diff(pristine, ws)
+        assert "--- a/f.txt" in diff
+        assert "+++ b/f.txt" in diff
+
+    def test_generate_loop_edits_and_diffs(self, tmp_path, monkeypatch):
+        import fusion_bench.swe_capability.agentic as agentic
+
+        row = {"instance_id": "x__y-1", "org": "x", "repo": "y", "base": "abc123"}
+        # Tiny fake repo snapshot served through the tarball cache path.
+        cache = tmp_path / "ws" / "cache"
+        cache.mkdir(parents=True)
+        tarball = cache / "x__y-abc123.tar.gz"
+        import io
+        import tarfile as _tf
+
+        with _tf.open(tarball, "w:gz") as tar:
+            data = b"def add(a, b):\n    return a - b\n"
+            info = _tf.TarInfo("y-abc123/calc.py")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+
+        replies = [
+            '{"action": "read_file", "path": "calc.py"}',
+            '{"action": "write_file", "path": "calc.py", "content": "def add(a, b):\\n    return a + b\\n"}',
+            '{"action": "finish"}',
+        ]
+        calls = []
+
+        def fake_chat(base_url, model, messages):
+            calls.append(messages)
+            # Round 2's last message is the read_file observation — proves the
+            # workspace copy was actually populated from the tarball.
+            if len(calls) == 2:
+                assert "def add" in calls[-1][-1]["content"], "read_file saw empty workspace"
+            return replies[len(calls) - 1]
+
+        monkeypatch.setattr(agentic, "_chat", fake_chat)
+        gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws")
+        patch = gen.generate("Issue:\nfix add", row)
+        assert "return a + b" in patch
+        assert patch.startswith("diff") or "--- a/" in patch
+        # Gold fields never enter the conversation
+        assert all("fix_patch" not in json.dumps(m) for m in calls)
+
+    def test_workspace_base_dict_uses_sha(self, tmp_path, monkeypatch):
+        import io
+        import tarfile as _tf
+
+        import fusion_bench.swe_capability.agentic as agentic
+
+        row = {
+            "instance_id": "x__y-1",
+            "org": "x",
+            "repo": "y",
+            "base": {"label": "y:master", "ref": "master", "sha": "abc123"},
+        }
+        cache = tmp_path / "ws" / "cache"
+        cache.mkdir(parents=True)
+        tarball = cache / "x__y-abc123.tar.gz"
+        with _tf.open(tarball, "w:gz") as tar:
+            data = b"x\n"
+            info = _tf.TarInfo("y-abc123/f.txt")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+
+        fetched = []
+
+        def fake_urlopen(request, timeout):
+            fetched.append(request.full_url)
+            raise AssertionError("no network fetch expected when tarball cached")
+
+        monkeypatch.setattr(agentic.urllib.request, "urlopen", fake_urlopen)
+        gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws")
+        pristine, workspace = gen._workspace(row)
+        assert (workspace / "f.txt").exists()
+        assert pristine.exists()
+        assert fetched == []
+
+    def test_workspace_base_dict_no_sha_fails_loud(self, tmp_path):
+        import fusion_bench.swe_capability.agentic as agentic
+
+        row = {"instance_id": "x__y-1", "org": "x", "repo": "y", "base": {"label": "y:main"}}
+        gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws")
+        with pytest.raises(RuntimeError, match="no usable base commit sha"):
+            gen._workspace(row)
+
+    def test_generate_no_edits_fails_loud(self, tmp_path, monkeypatch):
+        import fusion_bench.swe_capability.agentic as agentic
+
+        row = {"instance_id": "x__y-1", "org": "x", "repo": "y", "base": "abc123"}
+        cache = tmp_path / "ws" / "cache"
+        cache.mkdir(parents=True)
+        import io
+        import tarfile as _tf
+
+        path = cache / "x__y-abc123.tar.gz"
+        with _tf.open(path, "w:gz") as tar:
+            data = b"x\n"
+            info = _tf.TarInfo("y-abc123/f.txt")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+
+        monkeypatch.setattr(agentic, "_chat", lambda *a, **k: '{"action": "finish"}')
+        gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws")
+        with pytest.raises(RuntimeError, match="no file edits"):
+            gen.generate("Issue:\nfix", row)
+
+    def test_generate_max_rounds_diffs_partial_edits(self, tmp_path, monkeypatch):
+        import io
+        import tarfile as _tf
+
+        import fusion_bench.swe_capability.agentic as agentic
+
+        row = {"instance_id": "x__y-1", "org": "x", "repo": "y", "base": "abc123"}
+        cache = tmp_path / "ws" / "cache"
+        cache.mkdir(parents=True)
+        with _tf.open(cache / "x__y-abc123.tar.gz", "w:gz") as tar:
+            data = b"x\n"
+            info = _tf.TarInfo("y-abc123/f.txt")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+
+        # Agent never calls finish — budget runs out with an edit already applied.
+        monkeypatch.setattr(
+            agentic,
+            "_chat",
+            lambda *a, **k: '{"action": "write_file", "path": "f.txt", "content": "y\\n"}',
+        )
+        gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws", max_rounds=2)
+        patch = gen.generate("Issue:\nfix", row)
+        assert "-x" in patch and "+y" in patch

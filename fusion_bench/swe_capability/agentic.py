@@ -1,0 +1,302 @@
+"""Agentic patch generator (issue #74 M1) — multi-turn with real repo context.
+
+Replaces the single-shot floor: the model explores the actual repository
+checkout at the instance's base commit through a minimal tool protocol
+(list_dir / read_file / search / write_file / finish) and the final patch is
+computed by diffing the workspace against a pristine copy — the model never
+writes a diff by hand. Fail-loud: unparseable replies, unknown actions, path
+escapes, and empty diffs all raise.
+
+The gold `fix_patch` / `test_patch` dataset fields are never shown to the
+model — only issue title/body.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import shutil
+import subprocess
+import tarfile
+import time
+import urllib.request
+from pathlib import Path
+
+import httpx
+
+logger = logging.getLogger(__name__)
+
+MAX_ROUNDS = 16
+MAX_FILE_LINES = 400
+MAX_OBS_CHARS = 6000
+
+SYSTEM_PROMPT = (
+    "You are a software engineer fixing a bug in a repository. You have tools:\n"
+    '  {"action": "list_dir", "path": "<dir>"} — list a directory\n'
+    '  {"action": "read_file", "path": "<file>"} — read up to 400 lines of a file\n'
+    '  {"action": "search", "pattern": "<regex>"} — grep the repository\n'
+    '  {"action": "write_file", "path": "<file>", "content": "<full new file content>"} — replace a file (only for small files)\n'
+    '  {"action": "replace_file", "path": "<file>", "find": "<exact existing text>", "sub": "<replacement text>"} — minimal targeted edit: replaces the first exact occurrence of find\n'
+    '  {"action": "finish"} — done; your file edits become the patch\n'
+    "Reply with EXACTLY ONE JSON object per turn, no prose. Paths are relative to the repo root. "
+    "Investigate first, then apply the minimal fix with replace_file (never echo whole large files), then finish."
+)
+
+
+def _chat(base_url: str, model: str, messages: list[dict]) -> str:
+    headers = {}
+    api_key = os.environ.get("FUSION_MLX_API_KEY", "").strip()
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    # Transient 429/5xx happen when parallel sessions share the gateway — retry with backoff.
+    for attempt in range(4):
+        response = httpx.post(
+            f"{base_url.rstrip('/')}/chat/completions",
+            headers=headers,
+            json={"model": model, "messages": messages, "temperature": 0.0, "max_tokens": 8192},
+            timeout=900.0,
+        )
+        if response.status_code in (429, 500, 502, 503, 504) and attempt < 3:
+            delay = 10.0 * (2**attempt)
+            logger.warning("chat attempt %d got %d — retrying in %.0fs", attempt + 1, response.status_code, delay)
+            time.sleep(delay)
+            continue
+        response.raise_for_status()
+        return response.json()["choices"][0]["message"]["content"]
+    raise RuntimeError("chat retries exhausted")
+
+
+def _parse_action(content: str) -> dict:
+    start, end = content.find("{"), content.rfind("}")
+    if start == -1 or end <= start:
+        raise RuntimeError(f"agent reply carries no JSON object: {content[:200]!r}")
+    raw = content[start : end + 1]
+    action = None
+    for candidate in (
+        raw,
+        re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", raw),
+        re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", raw).replace("\n", "\\n").replace("\t", "\\t"),
+    ):
+        try:
+            action = json.loads(candidate, strict=False)
+            break
+        except ValueError:
+            continue
+    if action is None:
+        raise RuntimeError(f"agent reply is not valid JSON: {content[:200]!r}")
+    if not isinstance(action, dict) or "action" not in action:
+        raise RuntimeError(f"agent reply has no action key: {content[:200]!r}")
+    return action
+
+
+def _safe_path(workspace: Path, rel: str) -> Path:
+    if not rel or rel.startswith("/") or ".." in Path(rel).parts:
+        raise RuntimeError(f"agent path escapes workspace: {rel!r}")
+    return workspace / rel
+
+
+def _observe(text: str) -> str:
+    return text if len(text) <= MAX_OBS_CHARS else text[:MAX_OBS_CHARS] + f"\n... (truncated, {len(text)} chars total)"
+
+
+def _strip_line_numbers(content: str) -> str:
+    """Models echo read_file's numbered lines back into write_file — strip the
+    "N: " prefix when EVERY line carries it (a real file starting "1: " is not
+    a plausible edit target here)."""
+    lines = content.split("\n")
+    if len(lines) > 1 and all(re.match(r"^\d+: ", ln) for ln in lines):
+        return "\n".join(re.sub(r"^\d+: ", "", ln) for ln in lines)
+    return content
+
+
+def _search(workspace: Path, pattern: str) -> str:
+    try:
+        result = subprocess.run(
+            ["grep", "-rn", "-m", "20", "-E", pattern, "."],
+            cwd=workspace,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    except subprocess.TimeoutExpired:
+        return "search timed out"
+    return (result.stdout or "no matches")[:MAX_OBS_CHARS]
+
+
+def _git_diff(pristine: Path, workspace: Path) -> str:
+    result = subprocess.run(
+        ["git", "diff", "--no-index", "--binary", pristine.name, workspace.name],
+        cwd=pristine.parent,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    diff = result.stdout
+    # Convert --no-index paths (a/<pristine>/..., b/<workspace>/...) to git apply format
+    diff = diff.replace(f"a/{pristine.name}/", "a/").replace(f"b/{workspace.name}/", "b/")
+    return diff.strip()
+
+
+class AgenticGenerator:
+    """generate_fn-compatible generator: (prompt, row) -> patch text."""
+
+    def __init__(
+        self,
+        model: str,
+        base_url: str,
+        workdir: Path | None = None,
+        max_rounds: int = MAX_ROUNDS,
+    ):
+        self.model = model
+        self.base_url = base_url
+        self.workdir = Path(workdir) if workdir else Path("/tmp/msw-gen")
+        self.max_rounds = max_rounds
+
+    def _workspace(self, row: dict) -> tuple[Path, Path]:
+        instance_id = row["instance_id"]
+        ws_root = self.workdir / instance_id
+        if ws_root.exists():
+            shutil.rmtree(ws_root)
+        pristine = ws_root / "pristine"
+        workspace = ws_root / "workspace"
+        pristine.mkdir(parents=True)
+        workspace.mkdir(parents=True)
+        base = row["base"]
+        if isinstance(base, dict):
+            base = base.get("sha") or base.get("ref")
+        if not base or not re.fullmatch(r"[0-9a-fA-F]{6,40}", str(base)):
+            raise RuntimeError(f"instance {instance_id!r} has no usable base commit sha: {row['base']!r}")
+        tarball = self.workdir / "cache" / f"{row['org']}__{row['repo']}-{base}.tar.gz"
+        tarball.parent.mkdir(parents=True, exist_ok=True)
+        if not tarball.exists():
+            url = f"https://codeload.github.com/{row['org']}/{row['repo']}/tar.gz/{base}"
+            logger.info("fetching repo snapshot: %s", url)
+            request = urllib.request.Request(url, headers={"User-Agent": "fusion-bench"})
+            with urllib.request.urlopen(request, timeout=600) as resp, open(tarball, "wb") as fh:
+                shutil.copyfileobj(resp, fh)
+        with tarfile.open(tarball) as tar:
+            # Tarball root is <repo>-<base>/; strip it for both copies. Plan the
+            # strip up front — mutating TarInfo names in place would break the
+            # second extraction pass (already-stripped names no longer match).
+            members = tar.getmembers()
+            prefix = members[0].name.split("/")[0] + "/"
+            plan = [(m, m.name[len(prefix) :]) for m in members if m.name.startswith(prefix) and m.name != prefix[:-1]]
+            for dest in (pristine, workspace):
+                for m, rel in plan:
+                    m.name = rel
+                    m.path = rel
+                    tar.extract(m, dest, filter="data")
+        return pristine, workspace
+
+    def generate(self, prompt: str, row: dict) -> str:
+        pristine, workspace = self._workspace(row)
+        issue = prompt.split("Issue:\n", 1)[-1] if "Issue:\n" in prompt else prompt
+        messages = [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": f"Repository: {row['org']}/{row['repo']}\nIssue:\n{issue}\n\nStart investigating.",
+            },
+        ]
+        exhausted = True
+        prev_action_sig = None
+        repeats = 0
+        for round_no in range(1, self.max_rounds + 1):
+            content = _chat(self.base_url, self.model, messages)
+            action = _parse_action(content)
+            kind = action["action"]
+            if kind == "finish":
+                exhausted = False
+                break
+            sig = json.dumps(action, sort_keys=True)
+            repeats = repeats + 1 if sig == prev_action_sig else 0
+            prev_action_sig = sig
+            if kind == "list_dir":
+                target = _safe_path(workspace, action.get("path", "."))
+                if target.is_dir():
+                    obs = "\n".join(sorted(p.name for p in target.iterdir()))
+                elif target.is_file():
+                    # Models routinely list_dir a file path — degrade to file
+                    # contents instead of dead-ending the loop.
+                    obs = f"[file] {action.get('path')}\n" + "\n".join(
+                        f"{i + 1}: {line}"
+                        for i, line in enumerate(
+                            target.read_text(encoding="utf-8", errors="replace").splitlines()[:MAX_FILE_LINES]
+                        )
+                    )
+                else:
+                    obs = f"no such path: {action.get('path')}"
+            elif kind == "read_file":
+                target = _safe_path(workspace, action["path"])
+                if not target.is_file():
+                    obs = f"no such file: {action['path']}"
+                else:
+                    lines = target.read_text(encoding="utf-8", errors="replace").splitlines()[:MAX_FILE_LINES]
+                    obs = "\n".join(f"{i + 1}: {line}" for i, line in enumerate(lines))
+            elif kind == "search":
+                obs = _search(workspace, action["pattern"])
+            elif kind == "write_file":
+                target = _safe_path(workspace, action["path"])
+                target.parent.mkdir(parents=True, exist_ok=True)
+                obs_content = _strip_line_numbers(action.get("content", ""))
+                target.write_text(obs_content, encoding="utf-8")
+                obs = f"wrote {action['path']} ({len(obs_content)} chars)"
+            elif kind == "replace_file":
+                target = _safe_path(workspace, action["path"])
+                if not target.is_file():
+                    obs = f"no such file: {action['path']}"
+                    logger.warning("agent %s replace_file missed file: %s", row["instance_id"], action["path"])
+                else:
+                    text = target.read_text(encoding="utf-8", errors="replace")
+                    find, sub = action.get("find", ""), action.get("sub", "")
+                    if not find or find not in text:
+                        obs = f"find text not found in {action['path']} — copy it EXACTLY from read_file output (without the 'N: ' prefix)"
+                        logger.warning("agent %s replace_file find-not-found in %s", row["instance_id"], action["path"])
+                    else:
+                        target.write_text(text.replace(find, sub, 1), encoding="utf-8")
+                        obs = f"replaced {len(find)} chars with {len(sub)} chars in {action['path']}"
+            else:
+                raise RuntimeError(f"unknown agent action {kind!r}")
+            logger.info(
+                "agent %s round %d: %s %s",
+                row["instance_id"],
+                round_no,
+                kind,
+                action.get("path", action.get("pattern", "")),
+            )
+            messages.append({"role": "assistant", "content": content})
+            obs_text = _observe(str(obs))
+            deadline = int(self.max_rounds * 0.6)
+            if round_no == deadline:
+                obs_text += (
+                    f"\n\n[system] Budget check: {self.max_rounds - round_no} rounds left. "
+                    "Stop investigating. Apply your fix NOW with replace_file "
+                    "(or write_file for small files), then call finish."
+                )
+                logger.info("agent %s round %d: deadline notice issued", row["instance_id"], round_no)
+            if repeats >= 1:
+                obs_text += (
+                    f"\n\n[system] You have repeated the same action {repeats + 1} time(s). "
+                    "Try a different approach: read the relevant file with read_file, "
+                    "apply your fix with write_file, or call finish if done."
+                )
+                logger.warning("agent %s round %d: repeated action (%s) — nudged", row["instance_id"], round_no, kind)
+            messages.append({"role": "user", "content": obs_text})
+        else:
+            # Budget exhausted without finish — still emit whatever was edited
+            # (standard agent-budget semantics); empty workspace fails below.
+            logger.warning(
+                "agent %s hit max_rounds=%d without finish — diffing partial edits",
+                row["instance_id"],
+                self.max_rounds,
+            )
+        diff = _git_diff(pristine, workspace)
+        if not diff:
+            raise RuntimeError(
+                f"agent produced no file edits for {row['instance_id']} "
+                f"({'max_rounds exceeded' if exhausted else 'finish with no edits'})"
+            )
+        logger.info("agent patch ready: %s (%d chars)", row["instance_id"], len(diff))
+        return diff

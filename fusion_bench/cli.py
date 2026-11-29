@@ -276,6 +276,12 @@ def main():
         "--base-url", default=None, help="OpenAI-compatible endpoint (default FUSION_MLX_URL or gateway :11432)"
     )
     s_run.add_argument(
+        "--generator",
+        choices=("single-shot", "agentic"),
+        default="single-shot",
+        help="Generation stage: single-shot prompt floor or agentic repo-context tool loop (#74 M1)",
+    )
+    s_run.add_argument(
         "--sources",
         required=True,
         help="Directory holding the subset's pinned dataset JSONLs (feeds generation + harness)",
@@ -1106,8 +1112,10 @@ def cmd_swe_capability(args):
     verify  — independent recomputation gate (exit 1 on drift)
     """
     import json as _json
+    import os
 
     from .swe_capability import subset as _subset
+    from .swe_capability.agentic import AgenticGenerator as _AgenticGenerator
     from .swe_capability.report import build_report, verify_report, write_report
     from .swe_capability.runner import run_episodes
 
@@ -1127,6 +1135,16 @@ def cmd_swe_capability(args):
             base_url=args.base_url,
             sources_dir=Path(args.sources),
             workdir=Path(args.workdir),
+            generate_fn=(
+                (
+                    lambda prompt, row: _AgenticGenerator(
+                        args.model, args.base_url or os.environ.get("FUSION_MLX_URL", "http://localhost:11432/v1")
+                    ).generate(prompt, row)
+                )
+                if args.generator == "agentic"
+                else None
+            ),
+            generator=args.generator,
         )
         print(f"SWE episodes written to {args.out} ({len(rows)} rows)")
         return
