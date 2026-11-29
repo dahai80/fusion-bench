@@ -50,14 +50,23 @@ def _chat(base_url: str, model: str, messages: list[dict]) -> str:
     api_key = os.environ.get("FUSION_MLX_API_KEY", "").strip()
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
-    # Transient 429/5xx happen when parallel sessions share the gateway — retry with backoff.
+    # Transient 429/5xx and connection drops happen when parallel sessions share
+    # the gateway or fusion-mlx restarts — retry with backoff.
     for attempt in range(4):
-        response = httpx.post(
-            f"{base_url.rstrip('/')}/chat/completions",
-            headers=headers,
-            json={"model": model, "messages": messages, "temperature": 0.0, "max_tokens": 8192},
-            timeout=900.0,
-        )
+        try:
+            response = httpx.post(
+                f"{base_url.rstrip('/')}/chat/completions",
+                headers=headers,
+                json={"model": model, "messages": messages, "temperature": 0.0, "max_tokens": 8192},
+                timeout=900.0,
+            )
+        except httpx.TransportError as exc:
+            if attempt >= 3:
+                raise
+            delay = 10.0 * (2**attempt)
+            logger.warning("chat attempt %d transport error (%s) — retrying in %.0fs", attempt + 1, exc, delay)
+            time.sleep(delay)
+            continue
         if response.status_code in (429, 500, 502, 503, 504) and attempt < 3:
             delay = 10.0 * (2**attempt)
             logger.warning("chat attempt %d got %d — retrying in %.0fs", attempt + 1, response.status_code, delay)
