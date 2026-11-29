@@ -33,6 +33,24 @@ verifiable.
   publishes as `insufficient` (`value: null`) — never estimated. Per-language
   rollups inherit the same floor.
 
+## Execution model (two stages, per #76)
+
+The upstream harness is an **evaluation** harness only — it applies
+pre-generated patches in docker and reports resolved/unresolved. Generation
+is ours:
+
+1. **Generation**: per-instance prompt built from the pinned dataset row's
+   issue text, sent to the model via the gateway; patches land in upstream
+   `patch_files` format (`{org, repo, number, fix_patch}`). Default is a
+   single-shot generator (an honest, weak floor); `generate_fn` accepts an
+   agentic replacement.
+2. **Evaluation**: `python -m multi_swe_bench.harness.run_evaluation
+   --config <json>` in the checkout (`FUSION_MSW_HARNESS`, now the
+   `multi-swe-bench` org — the old `ByteDance-Seed` URL is stale); verdicts
+   come from the harness's own `final_report.json` (`resolved_ids`), never
+   stdout scraping. Any subset instance missing from `submitted_ids` is a
+   loud error, not a zero.
+
 ## Baselines
 
 Planned arms, re-run monthly:
@@ -66,7 +84,7 @@ recomputes from the episode rows and exits 1 on drift (tolerance 1e-9).
 
 ```
 fusion-bench swe-capability subset --sources <dir> --out bench/swe-capability/subset-v1.json
-fusion-bench swe-capability run --subset bench/swe-capability/subset-v1.json --model <model> --out episodes.jsonl
+fusion-bench swe-capability run --subset bench/swe-capability/subset-v1.json --model <model> --sources <dir> --out episodes.jsonl
 fusion-bench swe-capability report --episodes episodes.jsonl --subset bench/swe-capability/subset-v1.json --model <model> --out bench/swe-capability
 fusion-bench swe-capability verify --episodes episodes.jsonl --report bench/swe-capability/swe-capability-report.json
 ```

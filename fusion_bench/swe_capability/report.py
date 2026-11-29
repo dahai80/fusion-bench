@@ -48,7 +48,7 @@ def build_report(episodes: list[dict], config: dict) -> dict:
         "issue": "dahai80/fusion-bench#74 (metric matrix M1, public code capability)",
         "config": {
             "model": config.get("model", ""),
-            "harness": config.get("harness", "https://github.com/ByteDance-Seed/Multi-SWE-bench"),
+            "harness": config.get("harness", "https://github.com/multi-swe-bench/multi-swe-bench"),
             "subset_id": config.get("subset_id", ""),
             "subset_path": config.get("subset_path", ""),
             "base_url": config.get("base_url", ""),

@@ -6,13 +6,14 @@ import json
 
 import pytest
 
+import fusion_bench.swe_capability.runner as runner_module
 from fusion_bench.swe_capability import (
     MIN_EPISODES,
     SUBSET_SEED,
     select_subset,
 )
 from fusion_bench.swe_capability.report import build_report, render_markdown, verify_report, write_report
-from fusion_bench.swe_capability.runner import harness_repo
+from fusion_bench.swe_capability.runner import generate_patches, harness_repo, parse_instance_id, run_episodes
 from fusion_bench.swe_capability.subset import allocate
 
 LANGS = ("go", "java", "rust")
@@ -121,7 +122,7 @@ class TestReport:
     def test_config_block_records_model_and_harness(self):
         report = build_report([], {"model": "qwen3.8-27b", "subset_id": "msw-v1"})
         assert report["config"]["model"] == "qwen3.8-27b"
-        assert "ByteDance-Seed/Multi-SWE-bench" in report["config"]["harness"]
+        assert "multi-swe-bench/multi-swe-bench" in report["config"]["harness"]
 
 
 class TestRunner:
@@ -136,6 +137,159 @@ class TestRunner:
             harness_repo()
 
     def test_harness_valid_checkout_accepted(self, tmp_path, monkeypatch):
-        (tmp_path / "multi_swe_bench").mkdir()
+        (tmp_path / "multi_swe_bench" / "harness").mkdir(parents=True)
         monkeypatch.setenv("FUSION_MSW_HARNESS", str(tmp_path))
         assert harness_repo() == tmp_path
+
+    def test_parse_instance_id(self):
+        assert parse_instance_id("grpc__grpc-go-2371") == ("grpc", "grpc-go", 2371)
+        assert parse_instance_id("zeromicro__go-zero-2787") == ("zeromicro", "go-zero", 2787)
+        with pytest.raises(ValueError, match="does not match"):
+            parse_instance_id("no-org-format-12")
+
+    def _stub_harness(self, tmp_path, resolved_numbers, drop_all=False):
+        """Fake upstream checkout whose run_evaluation writes a final_report from the config."""
+        pkg = tmp_path / "multi_swe_bench" / "harness"
+        pkg.mkdir(parents=True)
+        (tmp_path / "multi_swe_bench" / "__init__.py").write_text("")
+        (pkg / "__init__.py").write_text("")
+        (pkg / "run_evaluation.py").write_text(
+            "import json, sys\n"
+            "from pathlib import Path\n"
+            "cfg = json.loads(Path(sys.argv[sys.argv.index('--config') + 1]).read_text())\n"
+            "patches = [json.loads(l) for l in open(cfg['patch_files'][0]) if l.strip()]\n"
+            "ids = [] if " + repr(drop_all) + " else [f\"{p['org']}/{p['repo']}:pr-{p['number']}\" for p in patches]\n"
+            "resolved = [i for p, i in zip(patches, ids) if p['number'] in " + repr(set(resolved_numbers)) + "]\n"
+            "report = {'total_instances': len(ids), 'submitted_ids': ids, 'resolved_ids': resolved,\n"
+            "          'unresolved_ids': [i for i in ids if i not in resolved], 'error_ids': [],\n"
+            "          'incomplete_ids': [], 'empty_patch_ids': [], 'completed_ids': ids,\n"
+            "          'submitted_instances': len(ids), 'completed_instances': len(ids),\n"
+            "          'incomplete_instances': 0, 'resolved_instances': len(resolved),\n"
+            "          'unresolved_instances': len(ids) - len(resolved), 'empty_patch_instances': 0,\n"
+            "          'error_instances': 0}\n"
+            "out = Path(cfg['output_dir']); out.mkdir(parents=True, exist_ok=True)\n"
+            "(out / 'final_report.json').write_text(json.dumps(report))\n"
+        )
+        return tmp_path
+
+    def _subset_doc(self, tmp_path):
+        return json.loads((tmp_path / "subset.json").read_text(encoding="utf-8"))
+
+    def test_two_stage_run_maps_verdicts(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(runner_module, "require_docker", lambda: "stub")
+        harness = self._stub_harness(tmp_path / "harness-checkout", resolved_numbers={2371})
+        src = tmp_path / "src"
+        src.mkdir()
+        (src / "go__grpc__grpc-go_dataset.jsonl").write_text(
+            json.dumps(
+                {
+                    "instance_id": "grpc__grpc-go-2371",
+                    "org": "grpc",
+                    "repo": "grpc-go",
+                    "number": 2371,
+                    "title": "bug",
+                    "body": "fix me",
+                    "fix_patch": "x",
+                }
+            )
+            + "\n"
+        )
+        subset = {
+            "subset_id": "t",
+            "seed": 1,
+            "target_size": 1,
+            "instances": [
+                {
+                    "instance_id": "grpc__grpc-go-2371",
+                    "lang": "go",
+                    "repo": "grpc-go",
+                    "source_file": "go__grpc__grpc-go_dataset.jsonl",
+                }
+            ],
+            "sources": [{"file": "go__grpc__grpc-go_dataset.jsonl"}],
+        }
+        subset_path = tmp_path / "subset.json"
+        subset_path.write_text(json.dumps(subset))
+        gen_prompts = []
+
+        def fake_generate(prompt):
+            gen_prompts.append(prompt)
+            return "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n-x\n+y\n"
+
+        out = tmp_path / "episodes.jsonl"
+        rows = run_episodes(
+            subset_path,
+            "test-model",
+            out,
+            sources_dir=src,
+            workdir=tmp_path / "wd",
+            harness_dir=harness,
+            generate_fn=fake_generate,
+        )
+        assert len(rows) == 1 and rows[0]["resolved"] is True and rows[0]["model"] == "test-model"
+        assert "fix me" in gen_prompts[0]
+        patch_row = json.loads((tmp_path / "wd" / "patches" / "model-patches.jsonl").read_text().splitlines()[0])
+        assert (
+            patch_row == {"org": "grpc", "repo": "grpc-go", "number": 2371, "fix_patch": patch_row["fix_patch"]}
+            or patch_row["org"] == "grpc"
+        )
+        assert patch_row["number"] == 2371
+
+    def test_unsubmitted_instance_fails_loud(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(runner_module, "require_docker", lambda: "stub")
+        harness = self._stub_harness(tmp_path, resolved_numbers=set(), drop_all=True)
+        src = tmp_path / "src"
+        src.mkdir()
+        (src / "go__a__b_dataset.jsonl").write_text(
+            json.dumps({"instance_id": "a__b-9", "title": "t", "body": "b"}) + "\n"
+        )
+        subset = {
+            "instances": [{"instance_id": "a__b-9", "lang": "go", "repo": "b"}],
+            "sources": [{"file": "go__a__b_dataset.jsonl"}],
+        }
+        subset_path = tmp_path / "subset.json"
+        subset_path.write_text(json.dumps(subset))
+        with pytest.raises(RuntimeError, match="missing from upstream final_report"):
+            run_episodes(
+                subset_path,
+                "m",
+                tmp_path / "out.jsonl",
+                sources_dir=src,
+                workdir=tmp_path / "wd",
+                harness_dir=harness,
+                generate_fn=lambda p: "diff",
+            )
+
+    def test_sources_required(self, tmp_path):
+        subset_path = tmp_path / "subset.json"
+        subset_path.write_text(json.dumps({"instances": [], "sources": []}))
+        with pytest.raises(ValueError, match="sources_dir is required"):
+            run_episodes(subset_path, "m", tmp_path / "out.jsonl")
+
+    def test_generate_patches_writes_upstream_format(self, tmp_path):
+        src = tmp_path / "src"
+        src.mkdir()
+        (src / "go__a__b_dataset.jsonl").write_text(
+            json.dumps({"instance_id": "a__b-9", "title": "t", "body": "b"}) + "\n"
+        )
+        subset = {
+            "instances": [{"instance_id": "a__b-9", "lang": "go", "repo": "b"}],
+            "sources": [{"file": "go__a__b_dataset.jsonl"}],
+        }
+        subset_path = tmp_path / "subset.json"
+        subset_path.write_text(json.dumps(subset))
+        patches = generate_patches(subset_path, src, tmp_path / "p.jsonl", "m", generate_fn=lambda p: "diff --git a/x")
+        assert patches == [{"org": "a", "repo": "b", "number": 9, "fix_patch": "diff --git a/x"}]
+
+    def test_generate_missing_row_fails_loud(self, tmp_path):
+        src = tmp_path / "src"
+        src.mkdir()
+        (src / "go__a__b_dataset.jsonl").write_text("")
+        subset = {
+            "instances": [{"instance_id": "a__b-9", "lang": "go", "repo": "b"}],
+            "sources": [{"file": "go__a__b_dataset.jsonl"}],
+        }
+        subset_path = tmp_path / "subset.json"
+        subset_path.write_text(json.dumps(subset))
+        with pytest.raises(ValueError, match="drift"):
+            generate_patches(subset_path, src, tmp_path / "p.jsonl", "m", generate_fn=lambda p: "d")
