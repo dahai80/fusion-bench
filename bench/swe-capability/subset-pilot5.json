@@ -1,0 +1,55 @@
+{
+  "subset_id": "msw-v1-pilot5",
+  "seed": 74,
+  "target_size": 5,
+  "source_dataset": "ByteDance-Seed/Multi-SWE-bench",
+  "source_mirror": "https://hf-mirror.com",
+  "sources": [
+    {
+      "lang": "go",
+      "source_path": "go/grpc__grpc-go_dataset.jsonl",
+      "file": "go__grpc__grpc-go_dataset.jsonl",
+      "size": 864342,
+      "sha256": "cd8984b884679c44f71c2af958d74c692f4a1feb6ec68e74b0ddc312526b4e13"
+    }
+  ],
+  "pool_counts": {
+    "go": 16
+  },
+  "allocation": {
+    "go": 5
+  },
+  "instances": [
+    {
+      "instance_id": "grpc__grpc-go-2371",
+      "lang": "go",
+      "repo": "grpc-go",
+      "source_file": "go__grpc__grpc-go_dataset.jsonl"
+    },
+    {
+      "instance_id": "grpc__grpc-go-2629",
+      "lang": "go",
+      "repo": "grpc-go",
+      "source_file": "go__grpc__grpc-go_dataset.jsonl"
+    },
+    {
+      "instance_id": "grpc__grpc-go-2630",
+      "lang": "go",
+      "repo": "grpc-go",
+      "source_file": "go__grpc__grpc-go_dataset.jsonl"
+    },
+    {
+      "instance_id": "grpc__grpc-go-2735",
+      "lang": "go",
+      "repo": "grpc-go",
+      "source_file": "go__grpc__grpc-go_dataset.jsonl"
+    },
+    {
+      "instance_id": "grpc__grpc-go-2932",
+      "lang": "go",
+      "repo": "grpc-go",
+      "source_file": "go__grpc__grpc-go_dataset.jsonl"
+    }
+  ],
+  "pilot_of": "bench/swe-capability/subset-v1.json"
+}

@@ -125,9 +125,15 @@ _SINGLE_SHOT_PROMPT = (
 
 
 def default_generate(prompt: str, model: str, base_url: str) -> str:
-    """Single-shot generation over an OpenAI-compatible endpoint (gateway :11432)."""
+    """Single-shot generation over an OpenAI-compatible endpoint (gateway :11432).
+    Auth via FUSION_MLX_API_KEY when the endpoint requires it."""
+    headers = {}
+    api_key = os.environ.get("FUSION_MLX_API_KEY", "").strip()
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
     response = httpx.post(
         f"{base_url.rstrip('/')}/chat/completions",
+        headers=headers,
         json={
             "model": model,
             "messages": [{"role": "user", "content": prompt}],
@@ -202,9 +208,11 @@ def evaluate_patches(
     workdir = Path(workdir).resolve()
     output_dir = workdir / "output"
     output_dir.mkdir(parents=True, exist_ok=True)
+    (workdir / "logs").mkdir(parents=True, exist_ok=True)
+    (workdir / "repos").mkdir(parents=True, exist_ok=True)
     config = {
         "mode": "evaluation",
-        "workdir": str(workdir / "eval"),
+        "workdir": str(workdir),
         "patch_files": [str(Path(patch_files).resolve())],
         "dataset_files": dataset_files,
         "force_build": False,
@@ -212,7 +220,7 @@ def evaluate_patches(
         "specifics": [],
         "skips": [],
         "repo_dir": str(workdir / "repos"),
-        "need_clone": False,
+        "need_clone": True,
         "global_env": [],
         "clear_env": True,
         "stop_on_error": True,
