@@ -1,3 +1,16 @@
+---
+doc_id: fusion-bench/swe-capability-spec
+product: fusion-bench
+class: platform
+entry: service
+doc_type: architecture
+title: { zh: "公开代码能力基准规范", en: "Public Code Capability Score Spec" }
+audience: engineer
+status: draft
+version: 1
+updated: 2026-11-29
+---
+
 # Public Code Capability Score — Metric Matrix M1 (issue #74)
 
 ## Intent
