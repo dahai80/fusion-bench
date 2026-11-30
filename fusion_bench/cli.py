@@ -223,6 +223,27 @@ def main():
         default=1,
         help="Repeats per core task, majority/mean aggregated; enables the #75 noise protocol (default 1)",
     )
+    ob_parser.add_argument(
+        "--skill-file",
+        default="",
+        help="Path to a SKILL.md to inject as the candidate arm (fusion-skills#15 A/B)",
+    )
+    ob_parser.add_argument(
+        "--skill-name",
+        default="",
+        help="Skill id recorded on rows/summary when --skill-file is set",
+    )
+    ob_parser.add_argument(
+        "--only-type",
+        default="",
+        help="Core-task slice: only tasks of this type or app (xlsx/docx/pptx); probes always run in full",
+    )
+    ob_parser.add_argument(
+        "--limit",
+        type=int,
+        default=0,
+        help="Core-task slice: first N tasks after --only-type filtering (0 = all)",
+    )
     ob_parser.set_defaults(func=lambda a: None)
 
     # ab-gate (#69) — C4 contract-gated skill A/B report over office-bench runs
@@ -1007,8 +1028,21 @@ async def cmd_office_bench(args):
     print(
         f"Office-bench: model={args.model} mlx={mlx_url} babysit={args.babysit_engine} repeat={args.repeat} out={out}"
     )
+    skill_prompt = ""
+    if getattr(args, "skill_file", ""):
+        skill_prompt = Path(args.skill_file).read_text(encoding="utf-8")
+        if not skill_prompt.strip():
+            raise SystemExit(f"office-bench: skill file {args.skill_file} is empty")
     summary = await run_office(
-        mlx_url=mlx_url, model=args.model, out_dir=out, babysit=args.babysit_engine, repeat=args.repeat
+        mlx_url=mlx_url,
+        model=args.model,
+        out_dir=out,
+        babysit=args.babysit_engine,
+        repeat=args.repeat,
+        skill_prompt=skill_prompt,
+        skill_name=getattr(args, "skill_name", ""),
+        only_type=getattr(args, "only_type", ""),
+        limit=getattr(args, "limit", 0),
     )
     arm = summary["arms"]["fusion-harness"]
     print(
