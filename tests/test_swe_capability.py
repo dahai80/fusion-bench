@@ -311,6 +311,34 @@ class TestRunner:
         assert patches == []
         assert failed == ["a__b-9"]
 
+    def test_generate_patches_parallel_preserves_subset_order(self, tmp_path):
+        import time
+
+        src = tmp_path / "src"
+        src.mkdir()
+        ids = [f"a__b-{i}" for i in range(1, 6)]
+        with open(src / "go__a__b_dataset.jsonl", "w") as fh:
+            for i in ids:
+                fh.write(json.dumps({"instance_id": i, "title": "t", "body": "b"}) + "\n")
+        subset = {
+            "instances": [{"instance_id": i, "lang": "go", "repo": "b"} for i in ids],
+            "sources": [{"file": "go__a__b_dataset.jsonl"}],
+        }
+        subset_path = tmp_path / "subset.json"
+        subset_path.write_text(json.dumps(subset))
+
+        def slow_gen(prompt, row):
+            # Later instances finish first — output order must still follow
+            # the subset order.
+            time.sleep(0.05 * (6 - int(row["instance_id"].rsplit("-", 1)[1])))
+            return f"diff --git a/x {row['instance_id']}"
+
+        patches, failed = generate_patches(
+            subset_path, src, tmp_path / "p.jsonl", "m", generate_fn=slow_gen, max_workers=4
+        )
+        assert [p["number"] for p in patches] == [1, 2, 3, 4, 5]
+        assert failed == []
+
     def test_generate_missing_row_fails_loud(self, tmp_path):
         src = tmp_path / "src"
         src.mkdir()

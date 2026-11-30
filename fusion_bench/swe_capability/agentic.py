@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import tarfile
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -230,8 +231,15 @@ class AgenticGenerator:
             url = f"https://codeload.github.com/{row['org']}/{row['repo']}/tar.gz/{base}"
             logger.info("fetching repo snapshot: %s", url)
             request = urllib.request.Request(url, headers={"User-Agent": "fusion-bench"})
-            with urllib.request.urlopen(request, timeout=600) as resp, open(tarball, "wb") as fh:
-                shutil.copyfileobj(resp, fh)
+            # Atomic write: parallel generation workers can request the same
+            # snapshot — a partially-written cache entry must never be visible.
+            tmp = tarball.with_suffix(f".{os.getpid()}-{threading.get_ident()}.tmp")
+            try:
+                with urllib.request.urlopen(request, timeout=600) as resp, open(tmp, "wb") as fh:
+                    shutil.copyfileobj(resp, fh)
+                os.replace(tmp, tarball)
+            finally:
+                tmp.unlink(missing_ok=True)
         with tarfile.open(tarball) as tar:
             # Tarball root is <repo>-<base>/; strip it for both copies. Plan the
             # strip up front — mutating TarInfo names in place would break the

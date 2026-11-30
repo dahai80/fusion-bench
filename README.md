@@ -25,7 +25,7 @@ Run, benchmark, and auto-tune AI models on Apple Silicon — entirely local, no 
 
 [![Python](https://img.shields.io/badge/Python-3.12+-3776AB.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-1019-success.svg)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-1020-success.svg)](tests/)
 [![CI](https://github.com/dahai80/fusion-bench/actions/workflows/ci.yml/badge.svg)](https://github.com/dahai80/fusion-bench/actions/workflows/ci.yml)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 
@@ -475,7 +475,7 @@ scripts/release.sh
 
 - **Feat #75 — repeated-run protocol for office-bench A/B (noise-band gating)**. `office-bench --repeat N` (majority/mean per task, raw `repeat_passes` kept); `ab-gate` arms gain `lift_claim`/`flip_band`/`paired` — deltas inside the run-to-run flip band report "no lift", single-run deltas flagged unpaired (evidence: identical baselines flipped 12/32 tasks). Engine nondeterminism filed upstream (fusion-mlx#1777). 8 new tests (987 collected).
 
-- **Fix #83 — verifier-feedback round in the harness loop (office-bench / harness-bench)**. On a failed verification the validator's own detail (the exact failing check, e.g. a dropped trailing period in a quoted string) is fed back to the agent for up to 2 bounded extra steps, then the task is re-verified once; result rows carry `verify_retries`. Skipped when the token budget is exhausted or `verify_feedback_steps=0` (legacy blind loop). Applies to both mini-swe and fusion-harness arms equally. 3 new tests (1019 collected).
+- **Fix #83 — verifier-feedback round in the harness loop (office-bench / harness-bench)**. On a failed verification the validator's own detail (the exact failing check, e.g. a dropped trailing period in a quoted string) is fed back to the agent for up to 2 bounded extra steps, then the task is re-verified once; result rows carry `verify_retries`. Skipped when the token budget is exhausted or `verify_feedback_steps=0` (legacy blind loop). Applies to both mini-swe and fusion-harness arms equally. 3 new tests (1020 collected).
 
 ### v0.4.51 (2026-11-29)
 
