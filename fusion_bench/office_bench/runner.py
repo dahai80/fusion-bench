@@ -468,6 +468,7 @@ async def run_office(
                         "passed": score >= 1.0,
                         "score": score,
                         "verify_detail": detail,
+                        "verify_retries": getattr(result, "verify_retries", 0),
                         "harness_error": harness_error,
                         "model": model,
                     }
@@ -482,6 +483,7 @@ async def run_office(
             "passed": score >= 1.0,
             "score": score,
             "verify_detail": detail,
+            "verify_retries": getattr(result, "verify_retries", 0),
             "run_error": result.error or "",
             "harness_error": harness_error,
             "tokens_in": result.tokens_in,
