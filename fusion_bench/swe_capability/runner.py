@@ -248,11 +248,24 @@ def _preclone_repos(repos_dir: Path, subset: dict) -> list[str]:
         if (dest / ".git").exists():
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
-        url = f"{mirror}/https://github.com/{org}/{repo_name}.git"
-        logger.info("pre-clone %s via %s", instance_id, mirror)
-        result = subprocess.run(["git", "clone", url, str(dest)], capture_output=True, text=True, timeout=1800)
-        if result.returncode != 0:
-            raise RuntimeError(f"pre-clone failed for {org}/{repo_name} via {mirror}: {result.stderr.strip()[-300:]}")
+        # Mirror and direct github are both flaky on this network — alternate
+        # across attempts and clear partial clones between them.
+        urls = [
+            f"{mirror}/https://github.com/{org}/{repo_name}.git",
+            f"https://github.com/{org}/{repo_name}.git",
+        ]
+        last_error = ""
+        for attempt in range(4):
+            url = urls[attempt % len(urls)]
+            logger.info("pre-clone %s via %s (attempt %d)", instance_id, url, attempt + 1)
+            result = subprocess.run(["git", "clone", url, str(dest)], capture_output=True, text=True, timeout=3600)
+            if result.returncode == 0:
+                break
+            last_error = result.stderr.strip().replace("\n", " | ")[-400:]
+            logger.warning("pre-clone %s attempt %d failed: %s", instance_id, attempt + 1, last_error)
+            shutil.rmtree(dest, ignore_errors=True)
+        else:
+            raise RuntimeError(f"pre-clone failed for {org}/{repo_name} after 4 attempts: {last_error}")
         cloned.append(instance_id)
     return cloned
 
