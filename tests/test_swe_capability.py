@@ -683,6 +683,71 @@ class TestAgenticGenerator:
         with pytest.raises(RuntimeError, match="no file edits"):
             gen.generate("Issue:\nfix", row)
 
+    def test_finish_no_edits_gets_one_forced_revision(self, tmp_path, monkeypatch):
+        # bench#78 smoke: dominant failure = investigate 16 rounds, never edit,
+        # then finish. finish with an untouched workspace must get ONE forced
+        # revision turn demanding an edit before the empty patch is accepted.
+        import io
+        import tarfile as _tf
+
+        import fusion_bench.swe_capability.agentic as agentic
+
+        row = {"instance_id": "x__y-1", "org": "x", "repo": "y", "base": "abc123"}
+        cache = tmp_path / "ws" / "cache"
+        cache.mkdir(parents=True)
+        with _tf.open(cache / "x__y-abc123.tar.gz", "w:gz") as tar:
+            data = b"def f():\n    return 1\n"
+            info = _tf.TarInfo("y-abc123/f.txt")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+
+        replies = [
+            '{"action": "finish"}',
+            '{"action": "replace_file", "path": "f.txt", "find": "return 1", "sub": "return 2"}',
+            '{"action": "finish"}',
+        ]
+        calls = []
+
+        def fake_chat(base_url, model, messages):
+            calls.append(messages)
+            return replies[len(calls) - 1], 100
+
+        monkeypatch.setattr(agentic, "_chat", fake_chat)
+        gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws")
+        patch = gen.generate("Issue:\nfix", row)
+        assert "+    return 2" in patch
+        # The forced turn must carry the rejection reason verbatim.
+        assert any("finish rejected" in m["content"] for m in calls[-1] if m["role"] == "user")
+
+    def test_finish_no_edits_last_round_skips_nudge(self, tmp_path, monkeypatch):
+        # No budget left for a forced revision — finish on round 1 of 1 must
+        # fail loud immediately, not loop forever.
+        import io
+        import tarfile as _tf
+
+        import fusion_bench.swe_capability.agentic as agentic
+
+        row = {"instance_id": "x__y-1", "org": "x", "repo": "y", "base": "abc123"}
+        cache = tmp_path / "ws" / "cache"
+        cache.mkdir(parents=True)
+        with _tf.open(cache / "x__y-abc123.tar.gz", "w:gz") as tar:
+            data = b"x\n"
+            info = _tf.TarInfo("y-abc123/f.txt")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+
+        calls = []
+
+        def fake_chat(base_url, model, messages):
+            calls.append(1)
+            return '{"action": "finish"}', 100
+
+        monkeypatch.setattr(agentic, "_chat", fake_chat)
+        gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws", max_rounds=1)
+        with pytest.raises(RuntimeError, match="finish with no edits"):
+            gen.generate("Issue:\nfix", row)
+        assert len(calls) == 1
+
     def test_generate_max_rounds_diffs_partial_edits(self, tmp_path, monkeypatch):
         import io
         import tarfile as _tf

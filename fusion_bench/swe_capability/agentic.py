@@ -51,7 +51,8 @@ SYSTEM_PROMPT = (
     '  {"action": "replace_file", "path": "<file>", "find": "<exact existing text>", "sub": "<replacement text>"} — minimal targeted edit: replaces the first exact occurrence of find\n'
     '  {"action": "finish"} — done; your file edits become the patch\n'
     "Reply with EXACTLY ONE JSON object per turn, no prose. Paths are relative to the repo root. "
-    "Investigate first, then apply the minimal fix with replace_file (never echo whole large files), then finish."
+    "Investigate first, then apply the minimal fix with replace_file (never echo whole large files), then finish. "
+    "finish is rejected unless you have applied at least one write_file or replace_file."
 )
 
 
@@ -312,6 +313,8 @@ class AgenticGenerator:
         prev_action_sig = None
         repeats = 0
         tokens_used = 0
+        edited = False
+        edit_nudged = False
         for round_no in range(1, self.max_rounds + 1):
             content, tokens = _chat(self.base_url, self.model, messages)
             tokens_used += tokens
@@ -322,12 +325,36 @@ class AgenticGenerator:
             action = _parse_action(content)
             kind = action["action"]
             if kind == "finish":
+                if not edited and not edit_nudged and round_no < self.max_rounds:
+                    # Smoke finding (bench#78): dominant failure is investigate-
+                    # without-edit. One forced conversion attempt instead of
+                    # accepting an empty patch outright.
+                    edit_nudged = True
+                    logger.warning(
+                        "agent %s round %d: finish with no edits — forced revision attempt",
+                        row["instance_id"],
+                        round_no,
+                    )
+                    messages.append({"role": "assistant", "content": content})
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                "[system] finish rejected: no file edits detected. You MUST apply the fix now — "
+                                "call replace_file with the exact broken lines you found (or write_file for a "
+                                "small file), then call finish again."
+                            ),
+                        }
+                    )
+                    continue
                 exhausted = False
                 break
             sig = json.dumps(action, sort_keys=True)
             repeats = repeats + 1 if sig == prev_action_sig else 0
             prev_action_sig = sig
             obs = self._exec_action(action, workspace, row)
+            if kind in ("write_file", "replace_file") and (obs.startswith("wrote ") or obs.startswith("replaced ")):
+                edited = True
             logger.info(
                 "agent %s round %d: %s %s",
                 row["instance_id"],
