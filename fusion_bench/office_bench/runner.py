@@ -449,6 +449,31 @@ async def run_office(
                 task.task_id,
             )
             score, detail = 0.0, "harness-error: model never responded (tokens_in=0, tokens_out=0)"
+        # Tap trace (fusion-skills#15 TeleTune evidence source): append-only
+        # per-attempt record of the model's predicted actions and the graded
+        # outcome — the raw material for action-prediction error analysis and
+        # coverage labeling. Written for core tasks only; probes excluded.
+        tap_dir = out_dir / "taps"
+        tap_dir.mkdir(parents=True, exist_ok=True)
+        with open(tap_dir / "tap.jsonl", "a", encoding="utf-8") as fh:
+            fh.write(
+                json.dumps(
+                    {
+                        "task_id": task.task_id,
+                        "task_type": task.task_type,
+                        "skill": skill_name,
+                        "repeat_idx": repeat_idx,
+                        "actions": result.actions,
+                        "steps": result.steps,
+                        "passed": score >= 1.0,
+                        "score": score,
+                        "verify_detail": detail,
+                        "harness_error": harness_error,
+                        "model": model,
+                    }
+                )
+                + "\n"
+            )
         return {
             "task_id": task.task_id,
             "task_type": task.task_type,

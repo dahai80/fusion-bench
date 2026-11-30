@@ -802,6 +802,8 @@ class TestEngineBabysit:
             error = None
             llm_calls = 1
             wall_s = 1.0
+            actions: list = []
+            steps = 1
 
         FakeResult.tokens_in = tokens_in
         FakeResult.tokens_out = tokens_out
