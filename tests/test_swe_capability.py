@@ -13,7 +13,13 @@ from fusion_bench.swe_capability import (
     select_subset,
 )
 from fusion_bench.swe_capability.report import build_report, render_markdown, verify_report, write_report
-from fusion_bench.swe_capability.runner import generate_patches, harness_repo, parse_instance_id, run_episodes
+from fusion_bench.swe_capability.runner import (
+    generate_patches,
+    harness_repo,
+    parse_instance_id,
+    revise_patches,
+    run_episodes,
+)
 from fusion_bench.swe_capability.subset import allocate
 
 LANGS = ("go", "java", "rust")
@@ -345,6 +351,169 @@ class TestRunner:
         assert cloned == ["a__b-9"]
         assert calls and calls[0][2] == "https://ghfast.top/https://github.com/a/b.git"
 
+    def _rev_stub_harness(self, tmp_path, resolve_rev):
+        """Stub harness: round-1 (model-patches.jsonl) never resolves; the
+        revision eval (model-patches-rev1.jsonl) resolves when resolve_rev."""
+        pkg = tmp_path / "h" / "multi_swe_bench" / "harness"
+        pkg.mkdir(parents=True)
+        (tmp_path / "h" / "multi_swe_bench" / "__init__.py").write_text("")
+        (pkg / "__init__.py").write_text("")
+        (pkg / "run_evaluation.py").write_text(
+            "import json, sys\n"
+            "from pathlib import Path\n"
+            "cfg = json.loads(Path(sys.argv[sys.argv.index('--config') + 1]).read_text())\n"
+            "patches = [json.loads(l) for l in open(cfg['patch_files'][0]) if l.strip()]\n"
+            "ids = [f\"{p['org']}/{p['repo']}:pr-{p['number']}\" for p in patches]\n"
+            f"resolved = ids if ('model-patches-rev1' in cfg['patch_files'][0] and {resolve_rev}) else []\n"
+            "report = {'total_instances': len(ids), 'submitted_ids': ids, 'resolved_ids': resolved,\n"
+            "          'unresolved_ids': [i for i in ids if i not in resolved], 'error_ids': [],\n"
+            "          'incomplete_ids': [], 'empty_patch_ids': [], 'completed_ids': ids,\n"
+            "          'submitted_instances': len(ids), 'completed_instances': len(ids),\n"
+            "          'incomplete_instances': 0, 'resolved_instances': len(resolved),\n"
+            "          'unresolved_instances': len(ids) - len(resolved), 'empty_patch_instances': 0,\n"
+            "          'error_instances': 0}\n"
+            "out = Path(cfg['output_dir']); out.mkdir(parents=True, exist_ok=True)\n"
+            "(out / 'final_report.json').write_text(json.dumps(report))\n"
+        )
+
+    def _rev_dataset(self, tmp_path):
+        src = tmp_path / "src"
+        src.mkdir()
+        (src / "go__a__b_dataset.jsonl").write_text(
+            json.dumps({"instance_id": "a__b-9", "org": "a", "repo": "b", "number": 9, "title": "t", "body": "b"})
+            + "\n"
+        )
+        subset = {
+            "subset_id": "t",
+            "seed": 1,
+            "target_size": 1,
+            "instances": [
+                {"instance_id": "a__b-9", "lang": "go", "repo": "b", "source_file": "go__a__b_dataset.jsonl"}
+            ],
+            "sources": [{"file": "go__a__b_dataset.jsonl"}],
+        }
+        subset_path = tmp_path / "subset.json"
+        subset_path.write_text(json.dumps(subset))
+        return subset_path
+
+    def test_revision_round_reevaluates_unresolved(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(runner_module, "require_docker", lambda: "stub")
+        monkeypatch.setattr(runner_module, "_preclone_repos", lambda repos_dir, subset: [])
+        self._rev_stub_harness(tmp_path, resolve_rev=True)
+        subset_path = self._rev_dataset(tmp_path)
+        prompts = []
+
+        def fake_generate(prompt, row):
+            prompts.append(prompt)
+            return "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n-x\n+y\n"
+
+        rows = run_episodes(
+            subset_path,
+            "m",
+            tmp_path / "ep.jsonl",
+            sources_dir=tmp_path / "src",
+            workdir=tmp_path / "wd",
+            harness_dir=tmp_path / "h",
+            generate_fn=fake_generate,
+            revision_rounds=1,
+        )
+        assert len(prompts) == 2
+        assert "Failure feedback" in prompts[1]
+        assert "no failure artifacts" in prompts[1]
+        assert rows[0]["resolved"] is True and rows[0]["revised"] is True
+        assert (tmp_path / "wd" / "patches" / "model-patches-rev1.jsonl").exists()
+
+    def test_revision_generation_failure_marks_row(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(runner_module, "require_docker", lambda: "stub")
+        monkeypatch.setattr(runner_module, "_preclone_repos", lambda repos_dir, subset: [])
+        self._rev_stub_harness(tmp_path, resolve_rev=True)
+        subset_path = self._rev_dataset(tmp_path)
+        calls = []
+
+        def fake_generate(prompt, row):
+            calls.append(1)
+            if len(calls) > 1:
+                return ""
+            return "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n-x\n+y\n"
+
+        rows = run_episodes(
+            subset_path,
+            "m",
+            tmp_path / "ep.jsonl",
+            sources_dir=tmp_path / "src",
+            workdir=tmp_path / "wd",
+            harness_dir=tmp_path / "h",
+            generate_fn=fake_generate,
+            revision_rounds=1,
+        )
+        assert rows[0]["resolved"] is False and rows[0]["revision_failed"] is True
+        assert not (tmp_path / "wd" / "patches" / "model-patches-rev1.jsonl").exists()
+
+    def test_revision_zero_skips_second_eval(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(runner_module, "require_docker", lambda: "stub")
+        monkeypatch.setattr(runner_module, "_preclone_repos", lambda repos_dir, subset: [])
+        self._rev_stub_harness(tmp_path, resolve_rev=True)
+        subset_path = self._rev_dataset(tmp_path)
+        calls = []
+
+        def fake_generate(prompt, row):
+            calls.append(1)
+            return "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n-x\n+y\n"
+
+        rows = run_episodes(
+            subset_path,
+            "m",
+            tmp_path / "ep.jsonl",
+            sources_dir=tmp_path / "src",
+            workdir=tmp_path / "wd",
+            harness_dir=tmp_path / "h",
+            generate_fn=fake_generate,
+        )
+        assert len(calls) == 1
+        assert rows[0]["resolved"] is False and "revised" not in rows[0]
+
+    def test_failure_excerpt_collects_harness_evidence(self, tmp_path):
+        inst_dir = tmp_path / "grpc" / "grpc-go" / "evals" / "pr-2371"
+        inst_dir.mkdir(parents=True)
+        (inst_dir / "report.json").write_text(
+            json.dumps(
+                {
+                    "valid": False,
+                    "error_msg": "After applying the fix patch, no test results were captured",
+                    "fix_patch_result": {"failed_tests": ["t_a", "t_b"]},
+                }
+            )
+        )
+        (inst_dir / "fix-patch-run.log").write_text("error: corrupt patch at line 38\n")
+        excerpt = runner_module._failure_excerpt(tmp_path, {"org": "grpc", "repo": "grpc-go", "number": 2371})
+        assert "no test results were captured" in excerpt
+        assert "t_a, t_b" in excerpt
+        assert "corrupt patch at line 38" in excerpt
+
+    def test_failure_excerpt_empty_dir_falls_back(self, tmp_path):
+        excerpt = runner_module._failure_excerpt(tmp_path, {"org": "g", "repo": "r", "number": 1})
+        assert "no failure artifacts" in excerpt
+
+    def test_revise_patches_uses_generator(self, tmp_path):
+        rows = {"a__b-9": {"instance_id": "a__b-9", "title": "t", "body": "b"}}
+        patch = {"org": "a", "repo": "b", "number": 9, "fix_patch": "old-diff"}
+        prompts = []
+
+        def fake_generate(prompt, row):
+            prompts.append(prompt)
+            return "new-diff\n"
+
+        revised, failed = revise_patches([patch], rows, tmp_path, "m", None, generate_fn=fake_generate)
+        assert failed == set()
+        assert revised == [{"org": "a", "repo": "b", "number": 9, "fix_patch": "new-diff\n"}]
+        assert "old-diff" in prompts[0] and "Issue:" in prompts[0]
+
+    def test_revise_patches_missing_row_fails_entry(self, tmp_path):
+        revised, failed = revise_patches(
+            [{"org": "a", "repo": "b", "number": 9, "fix_patch": "d"}], {}, tmp_path, "m", None
+        )
+        assert revised == [] and failed == {"a/b:pr-9"}
+
 
 class TestAgenticGenerator:
     """#74 M1: agentic repo-context generator (tool loop, diff from file edits)."""
@@ -510,3 +679,83 @@ class TestAgenticGenerator:
         gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws", max_rounds=2)
         patch = gen.generate("Issue:\nfix", row)
         assert "-x" in patch and "+y" in patch
+
+    def test_git_diff_keeps_trailing_newline(self, tmp_path):
+        # git apply rejects newline-less patches as "corrupt" — regression guard
+        # for the fix=(0,0,0) root cause found in the java/rust smoke.
+        from fusion_bench.swe_capability.agentic import _apply_check, _git_diff
+
+        pristine = tmp_path / "pristine"
+        ws = tmp_path / "workspace"
+        pristine.mkdir()
+        ws.mkdir()
+        (pristine / "f.txt").write_text("a\n")
+        (ws / "f.txt").write_text("b\n")
+        diff = _git_diff(pristine, ws)
+        assert diff.endswith("\n")
+        ok, err = _apply_check(pristine, diff)
+        assert ok, err
+
+    def test_apply_check_reports_corrupt_patch(self, tmp_path):
+        from fusion_bench.swe_capability.agentic import _apply_check
+
+        pristine = tmp_path / "pristine"
+        pristine.mkdir()
+        (pristine / "f.txt").write_text("a\n")
+        diff = "diff --git a/f.txt b/f.txt\n--- a/f.txt\n+++ b/f.txt\n-a\n+b\n"
+        ok, err = _apply_check(pristine, diff)
+        assert not ok and err
+
+    def _tarball_repo(self, tmp_path):
+        import io
+        import tarfile as _tf
+
+        cache = tmp_path / "ws" / "cache"
+        cache.mkdir(parents=True)
+        with _tf.open(cache / "x__y-abc123.tar.gz", "w:gz") as tar:
+            data = b"x\n"
+            info = _tf.TarInfo("y-abc123/f.txt")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+
+    def test_generate_repairs_corrupt_patch(self, tmp_path, monkeypatch):
+        import fusion_bench.swe_capability.agentic as agentic
+
+        self._tarball_repo(tmp_path)
+        row = {"instance_id": "x__y-1", "org": "x", "repo": "y", "base": "abc123"}
+        calls = []
+        # Apply-check fails once (simulating a corrupted edit), then the
+        # repaired diff validates — the model gets the git apply error fed back.
+        checks = [(False, "error: corrupt patch at line 3"), (True, "")]
+        monkeypatch.setattr(agentic, "_apply_check", lambda *a: checks.pop(0))
+
+        def fake_chat(base_url, model, messages):
+            calls.append(messages)
+            if len(calls) == 1:
+                return '{"action": "write_file", "path": "f.txt", "content": "y\\n"}'
+            if len(calls) == 2:
+                return '{"action": "finish"}'
+            # Repair round: last message must carry the git apply error.
+            assert "error: corrupt patch at line 3" in calls[-1][-1]["content"]
+            return '{"action": "finish"}'
+
+        monkeypatch.setattr(agentic, "_chat", fake_chat)
+        gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws")
+        patch = gen.generate("Issue:\nfix", row)
+        assert "+y" in patch
+        assert len(calls) == 3, "repair round must re-enter the chat loop"
+
+    def test_generate_apply_fix_exhausted_fails_loud(self, tmp_path, monkeypatch):
+        import fusion_bench.swe_capability.agentic as agentic
+
+        self._tarball_repo(tmp_path)
+        row = {"instance_id": "x__y-1", "org": "x", "repo": "y", "base": "abc123"}
+        monkeypatch.setattr(agentic, "_apply_check", lambda *a: (False, "error: corrupt patch"))
+        monkeypatch.setattr(
+            agentic,
+            "_chat",
+            lambda *a, **k: '{"action": "write_file", "path": "f.txt", "content": "y\\n"}',
+        )
+        gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws")
+        with pytest.raises(RuntimeError, match="still fails git apply"):
+            gen.generate("Issue:\nfix", row)

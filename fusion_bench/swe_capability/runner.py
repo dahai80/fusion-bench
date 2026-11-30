@@ -156,7 +156,10 @@ def _strip_fence(text: str) -> str:
             text = text[first + 1 :]
         if text.rstrip().endswith("```"):
             text = text.rstrip()[:-3]
-    return text.strip()
+    text = text.strip()
+    # git apply rejects a patch whose final line has no trailing newline
+    # ("corrupt patch") — single-shot diffs must keep one.
+    return text + "\n" if text else text
 
 
 def generate_patches(
@@ -235,6 +238,7 @@ def evaluate_patches(
     patch_files: Path,
     workdir: Path,
     harness_dir: Path | None = None,
+    force_build: bool = False,
 ) -> dict:
     """Stage 2 — run the upstream docker harness over the patch files, return final_report.json."""
     repo = harness_dir if harness_dir is not None else harness_repo()
@@ -252,7 +256,7 @@ def evaluate_patches(
         "workdir": str(workdir),
         "patch_files": [str(Path(patch_files).resolve())],
         "dataset_files": dataset_files,
-        "force_build": False,
+        "force_build": force_build,
         "output_dir": str(output_dir),
         "specifics": [],
         "skips": [],
@@ -284,6 +288,91 @@ def evaluate_patches(
     return json.loads(report_path.read_text(encoding="utf-8"))
 
 
+def _patch_report_id(patch: dict) -> str:
+    return f"{patch['org']}/{patch['repo']}:pr-{patch['number']}"
+
+
+def _failure_excerpt(eval_dir: Path, patch: dict) -> str:
+    """Collect the harness's own per-instance failure evidence for the revision prompt."""
+    inst_dir = eval_dir / patch["org"] / patch["repo"] / "evals" / f"pr-{patch['number']}"
+    parts = []
+    report_path = inst_dir / "report.json"
+    if report_path.exists():
+        try:
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            report = {}
+        error_msg = str(report.get("error_msg") or "").strip()
+        if error_msg:
+            parts.append(error_msg[:2000])
+        fix_result = report.get("fix_patch_result") or {}
+        failed = fix_result.get("failed_tests") or []
+        if failed:
+            parts.append("failing tests in fix stage: " + ", ".join(str(t) for t in failed[:20]))
+    log_path = inst_dir / "fix-patch-run.log"
+    if log_path.exists():
+        tail = log_path.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-20:]
+        if tail:
+            parts.append("fix-patch-run.log tail:\n" + "\n".join(tail))
+    return "\n\n".join(parts) or "no failure artifacts found — the fix produced no test output"
+
+
+_REVISION_PROMPT = (
+    "You attempted to fix the following issue earlier, but the evaluation harness "
+    "reports the fix does not work.\n\n"
+    "Repository: {org}/{repo}\nIssue:\n{issue}\n\n"
+    "Your previous fix patch:\n{patch}\n\n"
+    "Failure feedback from the evaluation harness:\n{feedback}\n\n"
+    "Produce a corrected fix."
+)
+
+
+def revise_patches(
+    unresolved: list[dict],
+    rows: dict[str, dict],
+    eval_dir: Path,
+    model: str,
+    base_url: str | None,
+    generate_fn=None,
+) -> tuple[list[dict], set[str]]:
+    """One bounded revision round over unresolved patch rows (Agentless-lite shape).
+
+    Feeds the harness's per-instance failure evidence (report.json error_msg +
+    failing test names + fix-patch-run.log tail) back to the generator. Returns
+    (revised patch rows, report ids whose revision generation failed).
+    """
+    gen = generate_fn or (lambda prompt, row: default_generate(prompt, model, base_url))
+    revised = []
+    failed: set[str] = set()
+    for patch in unresolved:
+        instance_id = f"{patch['org']}__{patch['repo']}-{patch['number']}"
+        row = rows.get(instance_id)
+        if row is None:
+            logger.error("revision skipped for %s: no dataset row", instance_id)
+            failed.add(_patch_report_id(patch))
+            continue
+        prompt = _REVISION_PROMPT.format(
+            org=patch["org"],
+            repo=patch["repo"],
+            issue=_issue_text(row),
+            patch=patch["fix_patch"],
+            feedback=_failure_excerpt(eval_dir, patch),
+        )
+        logger.info("revise: %s model=%s", instance_id, model)
+        try:
+            fix_patch = gen(prompt, row)
+            if not str(fix_patch).strip():
+                raise RuntimeError("generator returned an empty revised patch")
+        except Exception as exc:
+            logger.error("revision failed for %s: %s", instance_id, exc)
+            failed.add(_patch_report_id(patch))
+            continue
+        revised.append(
+            {"org": patch["org"], "repo": patch["repo"], "number": patch["number"], "fix_patch": str(fix_patch)}
+        )
+    return revised, failed
+
+
 def run_episodes(
     subset_path: Path,
     model: str,
@@ -294,6 +383,7 @@ def run_episodes(
     workdir: Path | None = None,
     generate_fn=None,
     generator: str = "single-shot",
+    revision_rounds: int = 0,
 ) -> list[dict]:
     """Generate patches (ours) then evaluate via the upstream harness; emit episode rows."""
     subset_path = Path(subset_path)
@@ -316,6 +406,44 @@ def run_episodes(
         # Nothing submitted — all instances are generation failures; no docker run.
         logger.warning("no patches produced — skipping upstream evaluation entirely")
         final_report = {"resolved_ids": [], "submitted_ids": []}
+    revised_ids: set[str] = set()
+    revision_failed: set[str] = set()
+    if revision_rounds > 0 and patches:
+        eval_dir = workdir / "eval"
+        round1_resolved = set(final_report.get("resolved_ids") or [])
+        unresolved = [p for p in patches if _patch_report_id(p) not in round1_resolved]
+        if unresolved:
+            logger.info("revision round: %d/%d unresolved instances", len(unresolved), len(patches))
+            dataset_rows = load_source_rows(subset, sources_dir)
+            revised, revision_failed = revise_patches(
+                unresolved, dataset_rows, eval_dir, model, base_url, generate_fn=generate_fn
+            )
+            if revised:
+                # Preserve round-1 per-instance artifacts, then re-run the
+                # harness over the revised patches. force_build=True is
+                # mandatory: :pr-N image tags already exist and the upstream
+                # harness reuses existing images unless force_build is set.
+                for p in revised:
+                    inst_dir = eval_dir / p["org"] / p["repo"] / "evals" / f"pr-{p['number']}"
+                    if inst_dir.exists():
+                        shutil.move(str(inst_dir), f"{inst_dir}-round1")
+                rev_path = workdir / "patches" / "model-patches-rev1.jsonl"
+                rev_path.parent.mkdir(parents=True, exist_ok=True)
+                with open(rev_path, "w", encoding="utf-8") as fh:
+                    for p in revised:
+                        fh.write(json.dumps(p) + "\n")
+                rev_report = evaluate_patches(
+                    subset_path, sources_dir, rev_path, workdir / "eval", harness_dir=harness_dir, force_build=True
+                )
+                revised_ids = {_patch_report_id(p) for p in revised}
+                final_report = {
+                    "resolved_ids": sorted(round1_resolved | set(rev_report.get("resolved_ids") or [])),
+                    "submitted_ids": sorted(
+                        set(final_report.get("submitted_ids") or []) | set(rev_report.get("submitted_ids") or [])
+                    ),
+                }
+            else:
+                logger.warning("revision round produced no revised patches")
     resolved_ids = set(final_report.get("resolved_ids") or [])
     submitted_ids = set(final_report.get("submitted_ids") or [])
     ran_at = datetime.now(UTC).isoformat()
@@ -346,18 +474,21 @@ def run_episodes(
                 f"instance {instance_id} (report id {expected}) missing from upstream final_report "
                 f"submitted_ids — episode never ran; refusing to score it"
             )
-        rows.append(
-            {
-                "instance_id": instance_id,
-                "lang": inst["lang"],
-                "repo": inst.get("repo", ""),
-                "model": model,
-                "generator": generator,
-                "resolved": expected in resolved_ids,
-                "ran_at": ran_at,
-                "harness": HARNESS_REPO_URL,
-            }
-        )
+        row = {
+            "instance_id": instance_id,
+            "lang": inst["lang"],
+            "repo": inst.get("repo", ""),
+            "model": model,
+            "generator": generator,
+            "resolved": expected in resolved_ids,
+            "ran_at": ran_at,
+            "harness": HARNESS_REPO_URL,
+        }
+        if expected in revised_ids:
+            row["revised"] = True
+        if expected in revision_failed:
+            row["revision_failed"] = True
+        rows.append(row)
         with open(out_path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(rows[-1]) + "\n")
     logger.info(
