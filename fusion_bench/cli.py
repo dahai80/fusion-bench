@@ -314,6 +314,12 @@ def main():
         help="Bounded retry-on-fail rounds: feed harness failure evidence back to the generator and re-eval (0 = off)",
     )
     s_run.add_argument(
+        "--token-budget",
+        type=int,
+        default=100000,
+        help="Per-instance generation token cap (prompt+completion via gateway usage accounting, hard stop)",
+    )
+    s_run.add_argument(
         "--workdir",
         default="/tmp/msw-eval",
         help="Scratch dir for patches, harness config and reports (default /tmp/msw-eval)",
@@ -1178,7 +1184,9 @@ def cmd_swe_capability(args):
             generate_fn=(
                 (
                     lambda prompt, row: _AgenticGenerator(
-                        args.model, args.base_url or os.environ.get("FUSION_MLX_URL", "http://localhost:11432/v1")
+                        args.model,
+                        args.base_url or os.environ.get("FUSION_MLX_URL", "http://localhost:11432/v1"),
+                        token_budget=args.token_budget,
                     ).generate(prompt, row)
                 )
                 if args.generator == "agentic"
