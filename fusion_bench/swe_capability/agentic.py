@@ -36,6 +36,10 @@ MAX_OBS_CHARS = 6000
 # feed the git apply error back to the model for bounded repair rounds first.
 MAX_APPLY_FIXES = 2
 APPLY_FIX_ROUNDS = 4
+# #78 item 3: per-instance generation budget (prompt + completion tokens
+# reported by the gateway usage accounting), hard stop across the whole
+# tool loop including repair rounds.
+DEFAULT_TOKEN_BUDGET = 100_000
 
 SYSTEM_PROMPT = (
     "You are a software engineer fixing a bug in a repository. You have tools:\n"
@@ -50,7 +54,7 @@ SYSTEM_PROMPT = (
 )
 
 
-def _chat(base_url: str, model: str, messages: list[dict]) -> str:
+def _chat(base_url: str, model: str, messages: list[dict]) -> tuple[str, int]:
     headers = {}
     api_key = os.environ.get("FUSION_MLX_API_KEY", "").strip()
     if api_key:
@@ -78,7 +82,11 @@ def _chat(base_url: str, model: str, messages: list[dict]) -> str:
             time.sleep(delay)
             continue
         response.raise_for_status()
-        return response.json()["choices"][0]["message"]["content"]
+        data = response.json()
+        content = data["choices"][0]["message"]["content"]
+        usage = data.get("usage") or {}
+        tokens = int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
+        return content, tokens
     raise RuntimeError("chat retries exhausted")
 
 
@@ -194,11 +202,13 @@ class AgenticGenerator:
         base_url: str,
         workdir: Path | None = None,
         max_rounds: int = MAX_ROUNDS,
+        token_budget: int = DEFAULT_TOKEN_BUDGET,
     ):
         self.model = model
         self.base_url = base_url
         self.workdir = Path(workdir) if workdir else Path("/tmp/msw-gen")
         self.max_rounds = max_rounds
+        self.token_budget = token_budget
 
     def _workspace(self, row: dict) -> tuple[Path, Path]:
         instance_id = row["instance_id"]
@@ -293,8 +303,14 @@ class AgenticGenerator:
         exhausted = True
         prev_action_sig = None
         repeats = 0
+        tokens_used = 0
         for round_no in range(1, self.max_rounds + 1):
-            content = _chat(self.base_url, self.model, messages)
+            content, tokens = _chat(self.base_url, self.model, messages)
+            tokens_used += tokens
+            if tokens_used > self.token_budget:
+                raise RuntimeError(
+                    f"generation token budget exceeded for {row['instance_id']}: {tokens_used} > {self.token_budget}"
+                )
             action = _parse_action(content)
             kind = action["action"]
             if kind == "finish":
@@ -364,7 +380,13 @@ class AgenticGenerator:
             messages.append({"role": "assistant", "content": content})
             messages.append({"role": "user", "content": APPLY_FIX_PROMPT.format(error=err)})
             for sub in range(APPLY_FIX_ROUNDS):
-                content = _chat(self.base_url, self.model, messages)
+                content, tokens = _chat(self.base_url, self.model, messages)
+                tokens_used += tokens
+                if tokens_used > self.token_budget:
+                    raise RuntimeError(
+                        f"generation token budget exceeded for {row['instance_id']}: "
+                        f"{tokens_used} > {self.token_budget}"
+                    )
                 action = _parse_action(content)
                 if action["action"] == "finish":
                     break
@@ -383,9 +405,10 @@ class AgenticGenerator:
             if not diff:
                 raise RuntimeError(f"agent repair erased all edits for {row['instance_id']}")
         logger.info(
-            "agent patch ready: %s (%d chars, %d apply-repair round(s))",
+            "agent patch ready: %s (%d chars, %d apply-repair round(s), %d tokens)",
             row["instance_id"],
             len(diff),
             apply_fixes,
+            tokens_used,
         )
         return diff

@@ -582,7 +582,7 @@ class TestAgenticGenerator:
             # workspace copy was actually populated from the tarball.
             if len(calls) == 2:
                 assert "def add" in calls[-1][-1]["content"], "read_file saw empty workspace"
-            return replies[len(calls) - 1]
+            return replies[len(calls) - 1], 100
 
         monkeypatch.setattr(agentic, "_chat", fake_chat)
         gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws")
@@ -650,7 +650,7 @@ class TestAgenticGenerator:
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
 
-        monkeypatch.setattr(agentic, "_chat", lambda *a, **k: '{"action": "finish"}')
+        monkeypatch.setattr(agentic, "_chat", lambda *a, **k: ('{"action": "finish"}', 100))
         gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws")
         with pytest.raises(RuntimeError, match="no file edits"):
             gen.generate("Issue:\nfix", row)
@@ -674,7 +674,7 @@ class TestAgenticGenerator:
         monkeypatch.setattr(
             agentic,
             "_chat",
-            lambda *a, **k: '{"action": "write_file", "path": "f.txt", "content": "y\\n"}',
+            lambda *a, **k: ('{"action": "write_file", "path": "f.txt", "content": "y\\n"}', 100),
         )
         gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws", max_rounds=2)
         patch = gen.generate("Issue:\nfix", row)
@@ -732,12 +732,12 @@ class TestAgenticGenerator:
         def fake_chat(base_url, model, messages):
             calls.append(messages)
             if len(calls) == 1:
-                return '{"action": "write_file", "path": "f.txt", "content": "y\\n"}'
+                return '{"action": "write_file", "path": "f.txt", "content": "y\\n"}', 100
             if len(calls) == 2:
-                return '{"action": "finish"}'
+                return '{"action": "finish"}', 100
             # Repair round: last message must carry the git apply error.
             assert "error: corrupt patch at line 3" in calls[-1][-1]["content"]
-            return '{"action": "finish"}'
+            return '{"action": "finish"}', 100
 
         monkeypatch.setattr(agentic, "_chat", fake_chat)
         gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws")
@@ -754,8 +754,49 @@ class TestAgenticGenerator:
         monkeypatch.setattr(
             agentic,
             "_chat",
-            lambda *a, **k: '{"action": "write_file", "path": "f.txt", "content": "y\\n"}',
+            lambda *a, **k: ('{"action": "write_file", "path": "f.txt", "content": "y\\n"}', 100),
         )
         gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws")
         with pytest.raises(RuntimeError, match="still fails git apply"):
             gen.generate("Issue:\nfix", row)
+
+
+class TestTokenBudget:
+    """#78 item 3: per-instance generation token cap, hard stop."""
+
+    def _tarball_repo(self, tmp_path):
+        import io
+        import tarfile as _tf
+
+        cache = tmp_path / "ws" / "cache"
+        cache.mkdir(parents=True)
+        with _tf.open(cache / "x__y-abc123.tar.gz", "w:gz") as tar:
+            data = b"x\n"
+            info = _tf.TarInfo("y-abc123/f.txt")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+
+    def test_budget_exceeded_fails_loud(self, tmp_path, monkeypatch):
+        import fusion_bench.swe_capability.agentic as agentic
+
+        self._tarball_repo(tmp_path)
+        row = {"instance_id": "x__y-1", "org": "x", "repo": "y", "base": "abc123"}
+        monkeypatch.setattr(
+            agentic,
+            "_chat",
+            lambda *a, **k: ('{"action": "write_file", "path": "f.txt", "content": "y\\n"}', 600),
+        )
+        gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws", token_budget=1000)
+        with pytest.raises(RuntimeError, match="token budget exceeded.*1200 > 1000"):
+            gen.generate("Issue:\nfix", row)
+
+    def test_budget_not_exceeded_completes(self, tmp_path, monkeypatch):
+        import fusion_bench.swe_capability.agentic as agentic
+
+        self._tarball_repo(tmp_path)
+        row = {"instance_id": "x__y-1", "org": "x", "repo": "y", "base": "abc123"}
+        replies = ['{"action": "write_file", "path": "f.txt", "content": "y\\n"}', '{"action": "finish"}']
+        monkeypatch.setattr(agentic, "_chat", lambda *a, **k: (replies.pop(0), 400))
+        gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws", token_budget=1000)
+        patch = gen.generate("Issue:\nfix", row)
+        assert "+y" in patch
