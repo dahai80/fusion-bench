@@ -31,6 +31,11 @@ logger = logging.getLogger(__name__)
 MAX_ROUNDS = 16
 MAX_FILE_LINES = 400
 MAX_OBS_CHARS = 6000
+# A patch that fails `git apply` in the container kills the harness fix stage
+# entirely (zero test results captured), so a corrupt patch must never ship —
+# feed the git apply error back to the model for bounded repair rounds first.
+MAX_APPLY_FIXES = 2
+APPLY_FIX_ROUNDS = 4
 
 SYSTEM_PROMPT = (
     "You are a software engineer fixing a bug in a repository. You have tools:\n"
@@ -151,7 +156,33 @@ def _git_diff(pristine: Path, workspace: Path) -> str:
     diff = result.stdout
     # Convert --no-index paths (a/<pristine>/..., b/<workspace>/...) to git apply format
     diff = diff.replace(f"a/{pristine.name}/", "a/").replace(f"b/{workspace.name}/", "b/")
-    return diff.strip()
+    # git apply rejects a patch whose final line has no trailing newline
+    # ("corrupt patch") — never strip it away.
+    return diff.rstrip("\n") + "\n" if diff.strip() else ""
+
+
+APPLY_FIX_PROMPT = (
+    "[system] Your current edits do NOT apply cleanly to the pristine repository. "
+    "git apply error: {error}\n"
+    "The edited file is likely corrupted (leftover fragments around your edit). "
+    "read_file the affected file, repair it with replace_file or write_file, then finish again."
+)
+
+
+def _apply_check(pristine: Path, diff: str) -> tuple[bool, str]:
+    """Dry-run `git apply --check` against the pristine copy; return (ok, first error line)."""
+    result = subprocess.run(
+        ["git", "apply", "--check", "-"],
+        input=diff,
+        cwd=pristine,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    if result.returncode == 0:
+        return True, ""
+    lines = [ln for ln in (result.stderr or result.stdout).strip().splitlines() if ln.strip()]
+    return False, lines[-1] if lines else f"git apply --check exited {result.returncode}"
 
 
 class AgenticGenerator:
@@ -205,6 +236,50 @@ class AgenticGenerator:
                     tar.extract(m, dest, filter="data")
         return pristine, workspace
 
+    def _exec_action(self, action: dict, workspace: Path, row: dict) -> str:
+        kind = action["action"]
+        if kind == "list_dir":
+            target = _safe_path(workspace, action.get("path", "."))
+            if target.is_dir():
+                return "\n".join(sorted(p.name for p in target.iterdir()))
+            if target.is_file():
+                # Models routinely list_dir a file path — degrade to file
+                # contents instead of dead-ending the loop.
+                return f"[file] {action.get('path')}\n" + "\n".join(
+                    f"{i + 1}: {line}"
+                    for i, line in enumerate(
+                        target.read_text(encoding="utf-8", errors="replace").splitlines()[:MAX_FILE_LINES]
+                    )
+                )
+            return f"no such path: {action.get('path')}"
+        if kind == "read_file":
+            target = _safe_path(workspace, action["path"])
+            if not target.is_file():
+                return f"no such file: {action['path']}"
+            lines = target.read_text(encoding="utf-8", errors="replace").splitlines()[:MAX_FILE_LINES]
+            return "\n".join(f"{i + 1}: {line}" for i, line in enumerate(lines))
+        if kind == "search":
+            return _search(workspace, action["pattern"])
+        if kind == "write_file":
+            target = _safe_path(workspace, action["path"])
+            target.parent.mkdir(parents=True, exist_ok=True)
+            obs_content = _strip_line_numbers(action.get("content", ""))
+            target.write_text(obs_content, encoding="utf-8")
+            return f"wrote {action['path']} ({len(obs_content)} chars)"
+        if kind == "replace_file":
+            target = _safe_path(workspace, action["path"])
+            if not target.is_file():
+                logger.warning("agent %s replace_file missed file: %s", row["instance_id"], action["path"])
+                return f"no such file: {action['path']}"
+            text = target.read_text(encoding="utf-8", errors="replace")
+            find, sub = action.get("find", ""), action.get("sub", "")
+            if not find or find not in text:
+                logger.warning("agent %s replace_file find-not-found in %s", row["instance_id"], action["path"])
+                return f"find text not found in {action['path']} — copy it EXACTLY from read_file output (without the 'N: ' prefix)"
+            target.write_text(text.replace(find, sub, 1), encoding="utf-8")
+            return f"replaced {len(find)} chars with {len(sub)} chars in {action['path']}"
+        raise RuntimeError(f"unknown agent action {kind!r}")
+
     def generate(self, prompt: str, row: dict) -> str:
         pristine, workspace = self._workspace(row)
         issue = prompt.split("Issue:\n", 1)[-1] if "Issue:\n" in prompt else prompt
@@ -228,52 +303,7 @@ class AgenticGenerator:
             sig = json.dumps(action, sort_keys=True)
             repeats = repeats + 1 if sig == prev_action_sig else 0
             prev_action_sig = sig
-            if kind == "list_dir":
-                target = _safe_path(workspace, action.get("path", "."))
-                if target.is_dir():
-                    obs = "\n".join(sorted(p.name for p in target.iterdir()))
-                elif target.is_file():
-                    # Models routinely list_dir a file path — degrade to file
-                    # contents instead of dead-ending the loop.
-                    obs = f"[file] {action.get('path')}\n" + "\n".join(
-                        f"{i + 1}: {line}"
-                        for i, line in enumerate(
-                            target.read_text(encoding="utf-8", errors="replace").splitlines()[:MAX_FILE_LINES]
-                        )
-                    )
-                else:
-                    obs = f"no such path: {action.get('path')}"
-            elif kind == "read_file":
-                target = _safe_path(workspace, action["path"])
-                if not target.is_file():
-                    obs = f"no such file: {action['path']}"
-                else:
-                    lines = target.read_text(encoding="utf-8", errors="replace").splitlines()[:MAX_FILE_LINES]
-                    obs = "\n".join(f"{i + 1}: {line}" for i, line in enumerate(lines))
-            elif kind == "search":
-                obs = _search(workspace, action["pattern"])
-            elif kind == "write_file":
-                target = _safe_path(workspace, action["path"])
-                target.parent.mkdir(parents=True, exist_ok=True)
-                obs_content = _strip_line_numbers(action.get("content", ""))
-                target.write_text(obs_content, encoding="utf-8")
-                obs = f"wrote {action['path']} ({len(obs_content)} chars)"
-            elif kind == "replace_file":
-                target = _safe_path(workspace, action["path"])
-                if not target.is_file():
-                    obs = f"no such file: {action['path']}"
-                    logger.warning("agent %s replace_file missed file: %s", row["instance_id"], action["path"])
-                else:
-                    text = target.read_text(encoding="utf-8", errors="replace")
-                    find, sub = action.get("find", ""), action.get("sub", "")
-                    if not find or find not in text:
-                        obs = f"find text not found in {action['path']} — copy it EXACTLY from read_file output (without the 'N: ' prefix)"
-                        logger.warning("agent %s replace_file find-not-found in %s", row["instance_id"], action["path"])
-                    else:
-                        target.write_text(text.replace(find, sub, 1), encoding="utf-8")
-                        obs = f"replaced {len(find)} chars with {len(sub)} chars in {action['path']}"
-            else:
-                raise RuntimeError(f"unknown agent action {kind!r}")
+            obs = self._exec_action(action, workspace, row)
             logger.info(
                 "agent %s round %d: %s %s",
                 row["instance_id"],
@@ -313,5 +343,49 @@ class AgenticGenerator:
                 f"agent produced no file edits for {row['instance_id']} "
                 f"({'max_rounds exceeded' if exhausted else 'finish with no edits'})"
             )
-        logger.info("agent patch ready: %s (%d chars)", row["instance_id"], len(diff))
+        apply_fixes = 0
+        while True:
+            ok, err = _apply_check(pristine, diff)
+            if ok:
+                break
+            if apply_fixes >= MAX_APPLY_FIXES:
+                raise RuntimeError(
+                    f"agent patch for {row['instance_id']} still fails git apply after "
+                    f"{apply_fixes} repair round(s): {err}"
+                )
+            apply_fixes += 1
+            logger.warning(
+                "agent %s: patch fails git apply (repair round %d/%d): %s",
+                row["instance_id"],
+                apply_fixes,
+                MAX_APPLY_FIXES,
+                err,
+            )
+            messages.append({"role": "assistant", "content": content})
+            messages.append({"role": "user", "content": APPLY_FIX_PROMPT.format(error=err)})
+            for sub in range(APPLY_FIX_ROUNDS):
+                content = _chat(self.base_url, self.model, messages)
+                action = _parse_action(content)
+                if action["action"] == "finish":
+                    break
+                obs = self._exec_action(action, workspace, row)
+                logger.info(
+                    "agent %s repair %d.%d: %s %s",
+                    row["instance_id"],
+                    apply_fixes,
+                    sub + 1,
+                    action["action"],
+                    action.get("path", action.get("pattern", "")),
+                )
+                messages.append({"role": "assistant", "content": content})
+                messages.append({"role": "user", "content": _observe(str(obs))})
+            diff = _git_diff(pristine, workspace)
+            if not diff:
+                raise RuntimeError(f"agent repair erased all edits for {row['instance_id']}")
+        logger.info(
+            "agent patch ready: %s (%d chars, %d apply-repair round(s))",
+            row["instance_id"],
+            len(diff),
+            apply_fixes,
+        )
         return diff

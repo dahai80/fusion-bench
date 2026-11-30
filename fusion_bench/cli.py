@@ -308,6 +308,12 @@ def main():
         help="Directory holding the subset's pinned dataset JSONLs (feeds generation + harness)",
     )
     s_run.add_argument(
+        "--revision-rounds",
+        type=int,
+        default=0,
+        help="Bounded retry-on-fail rounds: feed harness failure evidence back to the generator and re-eval (0 = off)",
+    )
+    s_run.add_argument(
         "--workdir",
         default="/tmp/msw-eval",
         help="Scratch dir for patches, harness config and reports (default /tmp/msw-eval)",
@@ -1179,6 +1185,7 @@ def cmd_swe_capability(args):
                 else None
             ),
             generator=args.generator,
+            revision_rounds=args.revision_rounds,
         )
         print(f"SWE episodes written to {args.out} ({len(rows)} rows)")
         return
