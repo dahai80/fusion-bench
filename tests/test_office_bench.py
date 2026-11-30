@@ -847,6 +847,9 @@ class TestEngineBabysit:
         assert arm["harness_errors"] == 0
         rows = json.loads((tmp_path / "results.json").read_text())
         assert all(r["harness_error"] is False for r in rows)
+        # Issue #83: every core row carries the bounded feedback-round
+        # counter (arms stay comparable even when the round never fires).
+        assert all(r["verify_retries"] == 0 for r in rows if not r.get("negative_probe"))
 
 
 @pytest.mark.skipif(not root_python_available(), reason="repo-root venv with office libs unavailable")
