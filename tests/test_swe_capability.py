@@ -328,6 +328,7 @@ class TestRunner:
 
         def fake_run(cmd, **kwargs):
             calls.append(cmd)
+
             # First call "clones" successfully for a missing repo.
             class R:
                 returncode = 0

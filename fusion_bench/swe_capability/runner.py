@@ -309,7 +309,9 @@ def run_episodes(
         subset_path, sources_dir, patch_files, model, base_url=base_url, generate_fn=generate_fn
     )
     if patches:
-        final_report = evaluate_patches(subset_path, sources_dir, patch_files, workdir / "eval", harness_dir=harness_dir)
+        final_report = evaluate_patches(
+            subset_path, sources_dir, patch_files, workdir / "eval", harness_dir=harness_dir
+        )
     else:
         # Nothing submitted — all instances are generation failures; no docker run.
         logger.warning("no patches produced — skipping upstream evaluation entirely")
