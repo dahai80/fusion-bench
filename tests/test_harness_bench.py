@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -55,6 +56,87 @@ def test_extract_action_variants():
     assert extract_action("```bash\n\n```") is None
 
 
+def test_verify_feedback_round_fixes_task(tmp_path):
+    # Issue #83: first attempt writes the string without the trailing period
+    # (the exact docx failure mode); the validator detail fed back lets the
+    # agent correct it in the bounded feedback round.
+    import asyncio
+
+    client = FakeModelClient(
+        [
+            "```bash\necho 'harness bench' > notes.md\n```",
+            "DONE",
+            "```bash\necho 'harness bench.' > notes.md\n```",
+            "DONE",
+        ]
+    )
+    task = tasks_by_ids(["create-notes"])[0]
+    # Force the first attempt to fail: scratch dir verifier expects the exact
+    # text; emulate the trailing-period miss with a verifier-wrapped task.
+    from fusion_bench.harness_bench.tasks import HarnessTask
+
+    def strict_verifier(workspace: Path):
+        text = (workspace / "notes.md").read_text() if (workspace / "notes.md").exists() else ""
+        return "harness bench." in text, "section:'harness bench.' not found in document text"
+
+    strict = HarnessTask(
+        task_id=task.task_id,
+        instruction=task.instruction,
+        setup_files=task.setup_files,
+        reference_actions=[],
+        verifier=strict_verifier,
+    )
+    result = asyncio.run(MiniSweRunner(client, verify_feedback_steps=2).run(strict, tmp_path / "ws"))
+    assert result.passed, result.verify_detail
+    assert result.verify_retries == 1
+    assert result.steps == 2
+
+
+def test_verify_feedback_disabled_repeats_blind(tmp_path):
+    import asyncio
+
+    from fusion_bench.harness_bench.tasks import HarnessTask
+
+    def always_fail(workspace: Path):
+        return False, "section:'x' not found"
+
+    strict = HarnessTask(
+        task_id="t",
+        instruction="do it",
+        setup_files={},
+        reference_actions=[],
+        verifier=always_fail,
+    )
+    client = FakeModelClient(["```bash\necho hi\n```", "DONE"])
+    result = asyncio.run(MiniSweRunner(client, verify_feedback_steps=0).run(strict, tmp_path / "ws"))
+    assert not result.passed
+    assert result.verify_retries == 0
+    assert result.llm_calls == 2
+
+
+def test_verify_feedback_retry_still_failing_is_honest(tmp_path):
+    import asyncio
+
+    from fusion_bench.harness_bench.tasks import HarnessTask
+
+    def always_fail(workspace: Path):
+        return False, "section:'x' not found"
+
+    strict = HarnessTask(
+        task_id="t",
+        instruction="do it",
+        setup_files={},
+        reference_actions=[],
+        verifier=always_fail,
+    )
+    client = FakeModelClient(["```bash\necho hi\n```", "DONE", "```bash\necho ho\n```", "DONE"])
+    result = asyncio.run(MiniSweRunner(client, verify_feedback_steps=2).run(strict, tmp_path / "ws"))
+    assert not result.passed
+    assert result.verify_retries == 1
+    assert result.llm_calls == 4
+    assert result.to_dict()["verify_retries"] == 1
+
+
 def test_miniswe_solves_create_notes(tmp_path):
     client = FakeModelClient(["```bash\necho 'harness bench' > notes.md\n```", "DONE"])
     task = tasks_by_ids(["create-notes"])[0]
@@ -72,7 +154,7 @@ def test_miniswe_gives_up_after_max_steps(tmp_path):
     task = tasks_by_ids(["create-notes"])[0]
     import asyncio
 
-    result = asyncio.run(MiniSweRunner(client, max_steps=3).run(task, tmp_path / "ws"))
+    result = asyncio.run(MiniSweRunner(client, max_steps=3, verify_feedback_steps=0).run(task, tmp_path / "ws"))
     assert not result.passed
     assert result.steps == 0
     assert result.llm_calls == 3

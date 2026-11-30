@@ -29,6 +29,10 @@ from .tasks import SYSTEM_PROMPT, HarnessTask
 logger = logging.getLogger(__name__)
 
 MAX_OBS_CHARS = 2000
+VERIFY_FEEDBACK_PROMPT = (
+    "Your changes did not pass verification. Validator detail: {detail}\n"
+    "Fix the file accordingly, then reply DONE. Do not redo unrelated work."
+)
 BASH_FENCE_RE = re.compile(r"```(?:bash|sh)?\s*\n(.*?)```", re.DOTALL)
 DONE_RE = re.compile(r"^\s*DONE\s*$", re.MULTILINE)
 
@@ -58,6 +62,7 @@ class HarnessRunResult:
     cache_hits: int = 0
     wall_s: float = 0.0
     error: str = ""
+    verify_retries: int = 0
 
     def to_dict(self) -> dict:
         return {
@@ -73,6 +78,7 @@ class HarnessRunResult:
             "cache_hits": self.cache_hits,
             "wall_s": round(self.wall_s, 4),
             "error": self.error,
+            "verify_retries": self.verify_retries,
         }
 
 
@@ -115,9 +121,20 @@ class BaseRunner:
 
     harness = "base"
 
-    def __init__(self, client: ModelClient, max_steps: int = 8, system_prompt: str = ""):
+    def __init__(
+        self,
+        client: ModelClient,
+        max_steps: int = 8,
+        system_prompt: str = "",
+        verify_feedback_steps: int = 2,
+    ):
         self.client = client
         self.max_steps = max_steps
+        # Issue #83: on a failed verification the validator's own detail (the
+        # exact failing check, e.g. a dropped trailing period) is fed back to
+        # the agent for this many bounded extra steps, then the task is
+        # re-verified once. 0 disables the feedback round (legacy blind loop).
+        self.verify_feedback_steps = verify_feedback_steps
         # Empty = the canonical #48 protocol prompt; callers may override for
         # engine-workaround variants (see compare_suite, fusion-mlx#1665).
         self.system_prompt = system_prompt or SYSTEM_PROMPT
@@ -129,6 +146,35 @@ class BaseRunner:
     async def _execute(self, command: str, workspace: Path) -> tuple[str, bool]:
         return run_bash(command, workspace)
 
+    def _budget_exhausted(self) -> bool:
+        """Hook: subclasses with a token budget report it here; the #83
+        feedback round is skipped once the budget is spent."""
+        return False
+
+    async def _run_steps(self, messages: list[dict], result: HarnessRunResult, workspace: Path, steps: int) -> None:
+        for step in range(1, steps + 1):
+            text, tin, tout, cached = await self._llm(messages)
+            result.llm_calls += 1
+            result.tokens_in += tin
+            result.tokens_out += tout
+            result.cache_hits += 1 if cached else 0
+            if not text:
+                logger.warning("harness %s empty reply task=%s step=%d", self.harness, result.task_id, step)
+            action = extract_action(text)
+            if action == "DONE":
+                return
+            if action is None:
+                messages.append({"role": "assistant", "content": text or "(empty)"})
+                messages.append(
+                    {"role": "user", "content": "No bash block found. Reply with ONE ```bash command or DONE."}
+                )
+                continue
+            result.actions.append(action)
+            result.steps += 1
+            output, is_error = await self._execute(action, workspace)
+            messages.append({"role": "assistant", "content": f"```bash\n{action}\n```"})
+            messages.append({"role": "user", "content": output or "(no output)"})
+
     async def run(self, task: HarnessTask, workspace: Path) -> HarnessRunResult:
         result = HarnessRunResult(task_id=task.task_id, harness=self.harness)
         start = time.monotonic()
@@ -138,29 +184,23 @@ class BaseRunner:
             {"role": "user", "content": f"Task: {task.instruction}"},
         ]
         try:
-            for step in range(1, self.max_steps + 1):
-                text, tin, tout, cached = await self._llm(messages)
-                result.llm_calls += 1
-                result.tokens_in += tin
-                result.tokens_out += tout
-                result.cache_hits += 1 if cached else 0
-                if not text:
-                    logger.warning("harness %s empty reply task=%s step=%d", self.harness, task.task_id, step)
-                action = extract_action(text)
-                if action == "DONE":
-                    break
-                if action is None:
-                    messages.append({"role": "assistant", "content": text or "(empty)"})
-                    messages.append(
-                        {"role": "user", "content": "No bash block found. Reply with ONE ```bash command or DONE."}
-                    )
-                    continue
-                result.actions.append(action)
-                result.steps += 1
-                output, is_error = await self._execute(action, workspace)
-                messages.append({"role": "assistant", "content": f"```bash\n{action}\n```"})
-                messages.append({"role": "user", "content": output or "(no output)"})
+            await self._run_steps(messages, result, workspace, self.max_steps)
             passed, detail = task.verifier(workspace)
+            if not passed and self.verify_feedback_steps > 0 and not self._budget_exhausted():
+                # Issue #83: one bounded feedback round — the agent sees the
+                # validator's failing check instead of repeating blind.
+                result.verify_retries = 1
+                logger.info(
+                    "harness %s verification failed task=%s — feedback retry: %s",
+                    self.harness,
+                    task.task_id,
+                    detail[:200],
+                )
+                messages.append(
+                    {"role": "user", "content": VERIFY_FEEDBACK_PROMPT.format(detail=detail[:MAX_OBS_CHARS])}
+                )
+                await self._run_steps(messages, result, workspace, self.verify_feedback_steps)
+                passed, detail = task.verifier(workspace)
             result.passed = passed
             result.verify_detail = detail
         except Exception as e:
@@ -206,8 +246,15 @@ class FusionHarnessRunner(BaseRunner):
 
     harness = "fusion-harness"
 
-    def __init__(self, client: ModelClient, max_steps: int = 8, budget_tokens: int = 100000, system_prompt: str = ""):
-        super().__init__(client, max_steps, system_prompt=system_prompt)
+    def __init__(
+        self,
+        client: ModelClient,
+        max_steps: int = 8,
+        budget_tokens: int = 100000,
+        system_prompt: str = "",
+        verify_feedback_steps: int = 2,
+    ):
+        super().__init__(client, max_steps, system_prompt=system_prompt, verify_feedback_steps=verify_feedback_steps)
         self.budget_tokens = budget_tokens
         # One runner instance = one run; the hard per-run budget (#A10 funnel
         # semantics) is a harness variable the baseline intentionally lacks.
@@ -220,6 +267,9 @@ class FusionHarnessRunner(BaseRunner):
             logger.warning("fusion-harness arm skipped task=%s: module missing", task.task_id)
             return result
         return await super().run(task, workspace)
+
+    def _budget_exhausted(self) -> bool:
+        return self._budget.is_exceeded("")
 
     async def _llm(self, messages: list[dict]) -> tuple[str, int, int, bool]:
         from fusion_harness.funnels import LLMFunnel
