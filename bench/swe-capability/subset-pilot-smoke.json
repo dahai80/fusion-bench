@@ -1,0 +1,72 @@
+{
+  "subset_id": "msw-v1-pilot-smoke",
+  "seed": 74,
+  "target_size": 4,
+  "source_dataset": "ByteDance-Seed/Multi-SWE-bench",
+  "source_mirror": "https://hf-mirror.com",
+  "sources": [
+    {
+      "lang": "java",
+      "source_path": "java/alibaba__fastjson2_dataset.jsonl",
+      "file": "java__alibaba__fastjson2_dataset.jsonl",
+      "size": 3658853,
+      "sha256": "7e02214eba338dcfb41c961f15cec28d299dda5c74836794463ae70a3c0832a4"
+    },
+    {
+      "lang": "java",
+      "source_path": "java/google__gson_dataset.jsonl",
+      "file": "java__google__gson_dataset.jsonl",
+      "size": 122857,
+      "sha256": "fc4e6547d8ccd761719c68dc09053b9e10ba9aca8db97b4b565dbf88c83473f6"
+    },
+    {
+      "lang": "rust",
+      "source_path": "rust/BurntSushi__ripgrep_dataset.jsonl",
+      "file": "rust__BurntSushi__ripgrep_dataset.jsonl",
+      "size": 1583497,
+      "sha256": "e5e82e96a002feabee5693c3cbe0856e67879c74874c016347ae476b24afc53e"
+    },
+    {
+      "lang": "rust",
+      "source_path": "rust/tokio-rs__tokio_dataset.jsonl",
+      "file": "rust__tokio-rs__tokio_dataset.jsonl",
+      "size": 2293852,
+      "sha256": "464a3597fe21ea64a6e62d38535aa31895939d63619bf2a695050b67d4ff56bf"
+    }
+  ],
+  "pool_counts": {
+    "java": 2,
+    "rust": 2
+  },
+  "allocation": {
+    "java": 2,
+    "rust": 2
+  },
+  "instances": [
+    {
+      "instance_id": "alibaba__fastjson2-2775",
+      "lang": "java",
+      "repo": "fastjson2",
+      "source_file": "java__alibaba__fastjson2_dataset.jsonl"
+    },
+    {
+      "instance_id": "google__gson-1787",
+      "lang": "java",
+      "repo": "gson",
+      "source_file": "java__google__gson_dataset.jsonl"
+    },
+    {
+      "instance_id": "BurntSushi__ripgrep-1294",
+      "lang": "rust",
+      "repo": "ripgrep",
+      "source_file": "rust__BurntSushi__ripgrep_dataset.jsonl"
+    },
+    {
+      "instance_id": "tokio-rs__tokio-7124",
+      "lang": "rust",
+      "repo": "tokio",
+      "source_file": "rust__tokio-rs__tokio_dataset.jsonl"
+    }
+  ],
+  "pilot_of": "bench/swe-capability/subset-v1.json"
+}

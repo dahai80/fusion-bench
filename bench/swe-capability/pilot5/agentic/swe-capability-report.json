@@ -1,0 +1,29 @@
+{
+  "generated_at": "2026-11-29T22:03:05.329740+00:00",
+  "spec": "docs/swe-capability-spec-74.md",
+  "issue": "dahai80/fusion-bench#74 (metric matrix M1, public code capability)",
+  "config": {
+    "model": "mlx-community--Qwen3-32B-4bit",
+    "harness": "https://github.com/multi-swe-bench/multi-swe-bench",
+    "subset_id": "msw-v1-pilot5",
+    "subset_path": "bench/swe-capability/subset-pilot5.json",
+    "base_url": "",
+    "fusion_bench_version": "0.4.41"
+  },
+  "metrics": {
+    "resolved_rate": {
+      "value": 0.0,
+      "num": 0,
+      "den": 5,
+      "sufficient": true
+    },
+    "per_language": {
+      "go": {
+        "value": 0.0,
+        "num": 0,
+        "den": 5,
+        "sufficient": true
+      }
+    }
+  }
+}

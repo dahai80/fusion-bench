@@ -237,6 +237,7 @@ class TestRunner:
 
     def test_unsubmitted_instance_fails_loud(self, tmp_path, monkeypatch):
         monkeypatch.setattr(runner_module, "require_docker", lambda: "stub")
+        monkeypatch.setattr(runner_module, "_preclone_repos", lambda repos_dir, subset: [])
         harness = self._stub_harness(tmp_path, resolved_numbers=set(), drop_all=True)
         src = tmp_path / "src"
         src.mkdir()
@@ -278,10 +279,31 @@ class TestRunner:
         }
         subset_path = tmp_path / "subset.json"
         subset_path.write_text(json.dumps(subset))
-        patches = generate_patches(
+        patches, failed = generate_patches(
             subset_path, src, tmp_path / "p.jsonl", "m", generate_fn=lambda p, row: "diff --git a/x"
         )
         assert patches == [{"org": "a", "repo": "b", "number": 9, "fix_patch": "diff --git a/x"}]
+        assert failed == []
+
+    def test_generate_patches_records_model_failure_and_continues(self, tmp_path):
+        src = tmp_path / "src"
+        src.mkdir()
+        (src / "go__a__b_dataset.jsonl").write_text(
+            json.dumps({"instance_id": "a__b-9", "title": "t", "body": "b"}) + "\n"
+        )
+        subset = {
+            "instances": [{"instance_id": "a__b-9", "lang": "go", "repo": "b"}],
+            "sources": [{"file": "go__a__b_dataset.jsonl"}],
+        }
+        subset_path = tmp_path / "subset.json"
+        subset_path.write_text(json.dumps(subset))
+
+        def failing_gen(prompt, row):
+            raise RuntimeError("agent produced no file edits for a__b-9")
+
+        patches, failed = generate_patches(subset_path, src, tmp_path / "p.jsonl", "m", generate_fn=failing_gen)
+        assert patches == []
+        assert failed == ["a__b-9"]
 
     def test_generate_missing_row_fails_loud(self, tmp_path):
         src = tmp_path / "src"
@@ -296,6 +318,33 @@ class TestRunner:
         with pytest.raises(ValueError, match="drift"):
             generate_patches(subset_path, src, tmp_path / "p.jsonl", "m", generate_fn=lambda p, row: "d")
 
+    def test_preclone_repos_skips_existing_and_builds_mirror_url(self, tmp_path, monkeypatch):
+        from fusion_bench.swe_capability.runner import _preclone_repos
+
+        subset = {"instances": [{"instance_id": "a__b-9", "lang": "go", "repo": "b"}]}
+        repos = tmp_path / "repos"
+        (repos / "a" / "b" / ".git").mkdir(parents=True)
+        calls = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append(cmd)
+
+            # First call "clones" successfully for a missing repo.
+            class R:
+                returncode = 0
+                stderr = ""
+
+            return R()
+
+        monkeypatch.setattr("fusion_bench.swe_capability.runner.subprocess.run", fake_run)
+        cloned = _preclone_repos(repos, subset)
+        assert cloned == []  # repo already present, no clone
+
+        (repos / "a" / "b" / ".git").rmdir()
+        cloned = _preclone_repos(repos, subset)
+        assert cloned == ["a__b-9"]
+        assert calls and calls[0][2] == "https://ghfast.top/https://github.com/a/b.git"
+
 
 class TestAgenticGenerator:
     """#74 M1: agentic repo-context generator (tool loop, diff from file edits)."""
@@ -305,9 +354,11 @@ class TestAgenticGenerator:
 
         assert _parse_action('{"action": "finish"}') == {"action": "finish"}
         assert _parse_action('prose {"action": "read_file", "path": "a/b"} tail')["path"] == "a/b"
+        # Concatenated actions: only the FIRST object counts.
+        assert _parse_action('{"action": "finish"}{"action": "read_file"}')["action"] == "finish"
         with pytest.raises(RuntimeError, match="no JSON"):
             _parse_action("no json here")
-        with pytest.raises(RuntimeError, match="no action key"):
+        with pytest.raises(RuntimeError, match="no usable action"):
             _parse_action('{"kind": "finish"}')
 
     def test_safe_path_blocks_escape(self, tmp_path):
