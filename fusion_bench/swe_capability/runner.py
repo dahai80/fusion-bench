@@ -205,22 +205,30 @@ def generate_patches(
         return instance_id, {"org": org, "repo": repo, "number": number, "fix_patch": str(fix_patch)}, None
 
     results: dict[str, tuple[dict | None, str | None]] = {}
+    failed_ids = []
+
+    def _write_checkpoint() -> list[dict]:
+        # Rewrite the patches file on every completion — a killed batch keeps
+        # all finished patches on disk (Rule 10 checkpoint semantics).
+        patches = []
+        for inst in subset["instances"]:
+            patch, err = results.get(inst["instance_id"], (None, "pending"))
+            if err is None:
+                patches.append(patch)
+        with open(out_path, "w", encoding="utf-8") as fh:
+            for patch in patches:
+                fh.write(json.dumps(patch) + "\n")
+        return patches
+
     with ThreadPoolExecutor(max_workers=max(1, max_workers)) as pool:
         futures = {pool.submit(_one, inst): inst["instance_id"] for inst in subset["instances"]}
         for future in as_completed(futures):
             instance_id, patch, err = future.result()
             results[instance_id] = (patch, err)
-    patches = []
-    failed_ids = []
-    for inst in subset["instances"]:
-        patch, err = results[inst["instance_id"]]
-        if err is not None:
-            failed_ids.append(inst["instance_id"])
-            continue
-        patches.append(patch)
-    with open(out_path, "w", encoding="utf-8") as fh:
-        for patch in patches:
-            fh.write(json.dumps(patch) + "\n")
+            if err is not None:
+                failed_ids.append(instance_id)
+            _write_checkpoint()
+    patches = _write_checkpoint()
     logger.info("patches written: %d (failed: %d) -> %s", len(patches), len(failed_ids), out_path)
     return patches, failed_ids
 
@@ -278,7 +286,11 @@ def evaluate_patches(
         "specifics": [],
         "skips": [],
         "repo_dir": str(workdir / "repos"),
-        "need_clone": True,
+        # need_clone=False: the harness COPYs the pre-cloned repo (our mirror
+        # clone via _preclone_repos) into the image instead of git-cloning
+        # github.com from inside the docker build — direct github access is
+        # flaky on some networks and kills the whole eval (full100 go-zero).
+        "need_clone": False,
         "global_env": [],
         "clear_env": True,
         "stop_on_error": True,
