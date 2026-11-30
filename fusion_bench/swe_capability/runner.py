@@ -27,6 +27,7 @@ import re
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -169,13 +170,16 @@ def generate_patches(
     model: str,
     base_url: str | None = None,
     generate_fn=None,
+    max_workers: int = 4,
 ) -> tuple[list[dict], list[str]]:
     """Stage 1 — produce upstream-format patch rows for every subset instance.
 
     Returns (patches, failed_instance_ids). A model that cannot produce a patch
     for an instance is a benchmark RESULT (unsubmitted = unresolved), not an
     infrastructure error — it is recorded and the batch continues. Environment
-    and contract errors still raise.
+    and contract errors still raise. Generation runs with up to max_workers
+    concurrent instances (the gateway serves parallel chat requests); output
+    order follows the subset order regardless of completion order.
     """
     subset = json.loads(Path(subset_path).read_text(encoding="utf-8"))
     rows = load_source_rows(subset, sources_dir)
@@ -183,9 +187,8 @@ def generate_patches(
     gen = generate_fn or (lambda prompt, row: default_generate(prompt, model, base_url))
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    patches = []
-    failed_ids = []
-    for inst in subset["instances"]:
+
+    def _one(inst: dict) -> tuple[str, dict | None, str | None]:
         instance_id = inst["instance_id"]
         row = rows.get(instance_id)
         if row is None:
@@ -197,10 +200,24 @@ def generate_patches(
                 raise RuntimeError(f"generator returned an empty patch for {instance_id}")
         except Exception as exc:
             logger.error("generation failed for %s: %s", instance_id, exc)
-            failed_ids.append(instance_id)
-            continue
+            return instance_id, None, str(exc)
         org, repo, number = parse_instance_id(instance_id)
-        patches.append({"org": org, "repo": repo, "number": number, "fix_patch": str(fix_patch)})
+        return instance_id, {"org": org, "repo": repo, "number": number, "fix_patch": str(fix_patch)}, None
+
+    results: dict[str, tuple[dict | None, str | None]] = {}
+    with ThreadPoolExecutor(max_workers=max(1, max_workers)) as pool:
+        futures = {pool.submit(_one, inst): inst["instance_id"] for inst in subset["instances"]}
+        for future in as_completed(futures):
+            instance_id, patch, err = future.result()
+            results[instance_id] = (patch, err)
+    patches = []
+    failed_ids = []
+    for inst in subset["instances"]:
+        patch, err = results[inst["instance_id"]]
+        if err is not None:
+            failed_ids.append(inst["instance_id"])
+            continue
+        patches.append(patch)
     with open(out_path, "w", encoding="utf-8") as fh:
         for patch in patches:
             fh.write(json.dumps(patch) + "\n")
