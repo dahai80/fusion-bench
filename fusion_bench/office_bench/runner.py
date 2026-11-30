@@ -373,11 +373,21 @@ async def run_office(
     skill_prompt: str = "",
     skill_name: str = "",
     repeat: int = 1,
+    only_type: str = "",
+    limit: int = 0,
 ) -> dict:
     # Candidate-skill injection (fusion-bench#71, fusion-skills#15): the
     # experiment arm, not a harness builtin — harness_injection_audit()
     # stays truthful. Empty default keeps today's behavior identical.
     system_prompt = SYSTEM_PROMPT + ("\n\n" + skill_prompt if skill_prompt else "")
+    # Task slice (fusion-skills#15 E2E demo): restrict the core task list to
+    # one app type and/or the first N tasks. Probe families always run in
+    # full — the G1 mutation gate needs them regardless of slice size.
+    core_tasks = [t for t in OFFICE_TASKS if not only_type or t.task_type == only_type or t.app == only_type]
+    if limit and limit > 0:
+        core_tasks = core_tasks[:limit]
+    if only_type or limit:
+        logger.info("core task slice: type=%r limit=%d -> %d tasks", only_type, limit, len(core_tasks))
     client = ModelClient(base_url=mlx_url, model=model)
     out_dir.mkdir(parents=True, exist_ok=True)
     # Repeated-run protocol (issue #75): single-run A/B deltas sit inside the
@@ -456,13 +466,13 @@ async def run_office(
             "model": model,
         }
 
-    for idx, task in enumerate(OFFICE_TASKS, start=1):
+    for idx, task in enumerate(core_tasks, start=1):
         rows = [await _run_core_once(task, r) for r in range(repeat)]
         results.append(_aggregate_repeats(rows))
         logger.info(
             "office task %d/%d %s passed=%s detail=%s",
             idx,
-            len(OFFICE_TASKS),
+            len(core_tasks),
             task.task_id,
             results[-1]["passed"],
             results[-1]["verify_detail"],
