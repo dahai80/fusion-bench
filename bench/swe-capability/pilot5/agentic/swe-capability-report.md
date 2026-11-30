@@ -11,7 +11,7 @@ version: 1
 updated: 2026-11-29
 owner: "@dahai"
 source_of_truth:
-  - bench/swe-capability/swe-capability-report.json
+  - bench/swe-capability/pilot5/agentic/swe-capability-report.json
   - fusion_bench/swe_capability/report.py
 ---
 
