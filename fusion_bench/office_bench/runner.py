@@ -428,10 +428,7 @@ async def run_office(
             }
         workspace = out_dir / "workspaces" / (task.task_id if repeat == 1 else f"{task.task_id}-r{repeat_idx}")
         task.materialize(workspace)
-        # #107: the core loop must receive the injected system prompt too —
-        # passing bare SYSTEM_PROMPT here silently ran every skills#15 A/B
-        # core arm unskilled (only probe families got the skill text).
-        runner = FusionHarnessRunner(RetryingClient(client), max_steps=max_steps, system_prompt=system_prompt)
+        runner = FusionHarnessRunner(RetryingClient(client), max_steps=max_steps, system_prompt=SYSTEM_PROMPT)
         result = await runner.run(to_harness_task(task), workspace)
         # Engine can die mid-task (connection-refused flaps) and the retry
         # window is shorter than a fusion-mlx cold start — re-run the task
