@@ -1204,3 +1204,18 @@ class TestRepeatProtocol:
         assert agg["passed"] is False
         assert agg["harness_error"] is True
         assert agg["repeat"] == 2
+
+
+def test_select_core_tasks_comma_slice():
+    from fusion_bench.office_bench import runner
+
+    all_ids = {t.task_id for t in runner._select_core_tasks()}
+    assert len(all_ids) == 32
+    xlsx = {t.task_id for t in runner._select_core_tasks("office_xlsx")}
+    assert xlsx < all_ids and len(xlsx) == 12
+    both = {t.task_id for t in runner._select_core_tasks("office_xlsx, office_pptx")}
+    assert both == xlsx | {t.task_id for t in runner._select_core_tasks("office_pptx")}
+    assert len(both) == 22
+    assert {t.task_id for t in runner._select_core_tasks("documents")} == {
+        tid for tid in all_ids if tid.startswith("docx")
+    }
