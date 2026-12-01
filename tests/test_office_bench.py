@@ -851,6 +851,43 @@ class TestEngineBabysit:
         # counter (arms stay comparable even when the round never fires).
         assert all(r["verify_retries"] == 0 for r in rows if not r.get("negative_probe"))
 
+    @pytest.mark.asyncio
+    async def test_skill_prompt_reaches_core_task_runner(self, tmp_path, monkeypatch):
+        # Issue #107: run_office builds system_prompt = SYSTEM_PROMPT +
+        # skill_prompt, but the core-task loop passed bare SYSTEM_PROMPT —
+        # skills#15 A/B core arms ran unskilled. Regression: every runner
+        # (core AND probe) must receive the injected prompt.
+        from fusion_bench.office_bench import runner
+
+        captured: list[str] = []
+
+        class FakeResult:
+            error = None
+            llm_calls = 1
+            wall_s = 1.0
+            actions: list = []
+            steps = 1
+            tokens_in = 100
+            tokens_out = 10
+
+        class CapturingRunner:
+            def __init__(self, *a, **kw):
+                captured.append(kw.get("system_prompt", ""))
+
+            async def run(self, task, workspace):
+                return FakeResult()
+
+        monkeypatch.setattr(runner, "ModelClient", lambda **kw: object())
+        monkeypatch.setattr(runner, "RetryingClient", lambda *a, **kw: object())
+        monkeypatch.setattr(runner, "FusionHarnessRunner", CapturingRunner)
+        monkeypatch.setattr(runner, "ensure_engine", lambda url, babysit=False: True)
+        monkeypatch.setattr(runner.OfficeTask, "materialize", lambda self, ws: None)
+        await runner.run_office("http://engine/v1", "m", tmp_path, skill_prompt="MARKER-SKILL-TEXT", limit=1)
+        assert captured, "no runner instantiated"
+        assert all("MARKER-SKILL-TEXT" in p for p in captured), (
+            f"{sum('MARKER-SKILL-TEXT' in p for p in captured)}/{len(captured)} runners got the skill prompt"
+        )
+
 
 @pytest.mark.skipif(not root_python_available(), reason="repo-root venv with office libs unavailable")
 class TestSeedAndGrade:
