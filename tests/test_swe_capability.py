@@ -893,3 +893,80 @@ class TestTokenBudget:
         gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws", token_budget=1000)
         patch = gen.generate("Issue:\nfix", row)
         assert "+y" in patch
+
+
+class TestAuthRotationRetry:
+    """Gateway key rotation (stress tests) returns 401 mid-run — generation
+    must ride it out with long backoff instead of failing every episode."""
+
+    def test_agentic_chat_retries_401_then_succeeds(self, monkeypatch):
+        import httpx
+
+        import fusion_bench.swe_capability.agentic as agentic
+
+        monkeypatch.setattr(agentic.time, "sleep", lambda s: None)
+        codes = [401, 401, 200]
+        calls = []
+
+        def fake_post(url, headers=None, json=None, timeout=None):
+            calls.append(1)
+            code = codes.pop(0)
+            if code == 200:
+                return httpx.Response(
+                    200,
+                    json={
+                        "choices": [{"message": {"content": "ok"}}],
+                        "usage": {"prompt_tokens": 3, "completion_tokens": 4},
+                    },
+                    request=httpx.Request("POST", url),
+                )
+            return httpx.Response(code, json={}, request=httpx.Request("POST", url))
+
+        monkeypatch.setattr(agentic.httpx, "post", fake_post)
+        content, tokens = agentic._chat("http://stub", "m", [{"role": "user", "content": "x"}])
+        assert content == "ok"
+        assert tokens == 7
+        assert len(calls) == 3
+
+    def test_agentic_chat_persistent_401_raises(self, monkeypatch):
+        import httpx
+        import pytest
+
+        import fusion_bench.swe_capability.agentic as agentic
+
+        monkeypatch.setattr(agentic.time, "sleep", lambda s: None)
+        calls = []
+
+        def fake_post(url, headers=None, json=None, timeout=None):
+            calls.append(1)
+            return httpx.Response(401, json={}, request=httpx.Request("POST", url))
+
+        monkeypatch.setattr(agentic.httpx, "post", fake_post)
+        with pytest.raises(httpx.HTTPStatusError):
+            agentic._chat("http://stub", "m", [{"role": "user", "content": "x"}])
+        assert len(calls) == 4
+
+    def test_single_shot_retries_401_then_succeeds(self, monkeypatch, tmp_path):
+        import httpx
+
+        import fusion_bench.swe_capability.runner as runner
+
+        monkeypatch.setattr(runner.time, "sleep", lambda s: None)
+        codes = [401, 200]
+        calls = []
+
+        def fake_post(url, headers=None, json=None, timeout=None):
+            calls.append(1)
+            code = codes.pop(0)
+            if code == 200:
+                return httpx.Response(
+                    200,
+                    json={"choices": [{"message": {"content": "diff --git a/f b/f\n"}}]},
+                    request=httpx.Request("POST", url),
+                )
+            return httpx.Response(code, json={}, request=httpx.Request("POST", url))
+
+        monkeypatch.setattr(runner.httpx, "post", fake_post)
+        patch = runner.default_generate("prompt", "m", "http://stub")
+        assert patch.startswith("diff --git")
+        assert len(calls) == 2
