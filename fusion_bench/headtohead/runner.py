@@ -92,14 +92,19 @@ def generate_arm_patches(
             # task text — cmd_headtohead asserts prompt_sha256 equality across arms.
             "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
             "retries": 0,
-            "accepted": False,
+            # Issue #91 review: exit 0 + a non-empty diff proves the agent
+            # produced a patch, not that the result was accepted — `accepted`
+            # stays False here and is set only from the evaluator's explicit
+            # verdict after the harness scores the patch.
+            "patch_produced": False,
+            "accepted": None,
         }
         try:
             pristine, workspace = _workspace_pair(generator, row)
             patch, duration = run_agent_fn(cmd, env_over, workspace, prompt)
             record["patch"] = patch
             record["duration_s"] = round(duration, 1)
-            record["accepted"] = True
+            record["patch_produced"] = True
             logger.info("headtohead %s %s: patch ready (%.0fs)", arm, instance_id, duration)
         except Exception as exc:  # noqa: BLE001 — one failed agent run must not kill the sweep
             record["patch"] = ""
@@ -108,6 +113,17 @@ def generate_arm_patches(
         out_lines.append(json.dumps(record, ensure_ascii=False))
     patch_file.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
     return patch_file
+
+
+def mark_accepted(patch_file: Path, verdicts: dict[str, bool]) -> None:
+    """Set `accepted` from the evaluator's explicit verdict (issue #91 review):
+    a produced patch is not an accepted result until the harness resolves it —
+    exit 0 plus a non-empty diff only proves patch_produced."""
+    rows = [json.loads(line) for line in patch_file.read_text(encoding="utf-8").strip().splitlines()]
+    for row in rows:
+        row["accepted"] = bool(verdicts.get(row["instance_id"], False))
+    patch_file.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    logger.info("accepted marked from eval verdicts: %d/%d resolved", sum(verdicts.values()), len(rows))
 
 
 def evaluate_arm(subset_path: Path, patch_file: Path, sources_dir: Path, workdir: Path) -> dict[str, bool]:

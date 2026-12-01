@@ -151,4 +151,21 @@ class TestFairnessAssertions:
         recs = [json.loads(line) for line in patch_file.read_text().strip().splitlines()]
         assert all(r["prompt_sha256"] for r in recs)
         assert all(r["retries"] == 0 for r in recs)
-        assert [r["accepted"] for r in recs] == [True, True]
+        # Issue #91 review: a produced patch is not an accepted result —
+        # acceptance is only set from the evaluator verdict (mark_accepted).
+        assert [r["patch_produced"] for r in recs] == [True, True]
+        assert [r["accepted"] for r in recs] == [None, None]
+
+    def test_mark_accepted_sets_verdict_only(self, tmp_path):
+        from fusion_bench.headtohead.runner import mark_accepted
+
+        patch_file = tmp_path / "model-patches.jsonl"
+        rows = [
+            {"instance_id": "a__b-1", "patch": "x", "patch_produced": True, "accepted": None},
+            {"instance_id": "a__b-2", "patch": "", "patch_produced": False, "accepted": None},
+        ]
+        patch_file.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        mark_accepted(patch_file, {"a__b-1": True, "a__b-2": False})
+        recs = [json.loads(line) for line in patch_file.read_text().strip().splitlines()]
+        assert [r["accepted"] for r in recs] == [True, False]
+        assert [r["patch_produced"] for r in recs] == [True, False]

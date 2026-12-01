@@ -1187,7 +1187,7 @@ def cmd_headtohead(args):
     import tempfile
 
     from .external_bench.swebench import EXTERNAL_SUITES, load_external_subset
-    from .headtohead.runner import build_report, evaluate_arm, generate_arm_patches
+    from .headtohead.runner import build_report, evaluate_arm, generate_arm_patches, mark_accepted
     from .swe_capability.runner import load_source_rows
 
     arms = [a.strip() for a in args.arms.split(",") if a.strip()]
@@ -1212,6 +1212,9 @@ def cmd_headtohead(args):
             arm_hashes[rec["instance_id"]] = rec.get("prompt_sha256", "")
         prompt_hashes[arm] = arm_hashes
         results[arm] = evaluate_arm(subset_path, patch_file, sources_dir, Path(args.workdir))
+        # Issue #91 review: `accepted` comes only from the evaluator verdict,
+        # never from a successful agent exit.
+        mark_accepted(patch_file, results[arm])
     first_arm_hashes = prompt_hashes[arms[0]]
     for arm in arms[1:]:
         if prompt_hashes[arm] != first_arm_hashes:
