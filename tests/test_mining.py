@@ -44,7 +44,9 @@ class TestMineCandidates:
 
     def test_zero_effect_when_capture_off(self, tmp_path):
         # No outcomes dir, no gateway export -> zero candidates, no error.
-        result = hardcase.run_mine(49, outcomes_dir=tmp_path / "none", gateway_export=tmp_path / "none.jsonl", out=tmp_path / "q.json")
+        result = hardcase.run_mine(
+            49, outcomes_dir=tmp_path / "none", gateway_export=tmp_path / "none.jsonl", out=tmp_path / "q.json"
+        )
         assert result["candidates"] == 0
         queue = json.loads((tmp_path / "q.json").read_text())
         assert queue["candidate_count"] == 0

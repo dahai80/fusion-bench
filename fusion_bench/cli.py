@@ -308,7 +308,9 @@ def main():
         "--outcomes-dir", default=None, help="fusion-code outcomes dir (default ~/.fusion-code/outcomes)"
     )
     mine_parser.add_argument("--gateway-export", default=None, help="gw#755 correlation rows JSONL export path")
-    mine_parser.add_argument("--out", default=None, help="Triage queue output path (default bench/mining/week-N/candidates.json)")
+    mine_parser.add_argument(
+        "--out", default=None, help="Triage queue output path (default bench/mining/week-N/candidates.json)"
+    )
     mine_parser.set_defaults(func=lambda a: None)
 
     # swe-capability (#74) — public code capability score (Multi-SWE-bench, M1)
