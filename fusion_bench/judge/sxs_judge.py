@@ -78,7 +78,10 @@ class SxSJudge(Judge):
 
         # Position-swap consistency (arXiv 2610.12083): judge the pair in the
         # reverse presentation order; disagreeing winners downgrade to tie.
-        second = await self._judge_order(model_a_output, model_b_output, prompt, self.config.seed + 1, reverse=True)
+        # Same seed + reverse guarantees the second pass presents the EXACT
+        # inverse of the first order — a fresh seed would re-shuffle and
+        # collide with the first order half the time, making the swap a no-op.
+        second = await self._judge_order(model_a_output, model_b_output, prompt, self.config.seed, reverse=True)
         if second is None:
             logger.warning("SxS judge swap pass failed; keeping single-order verdict")
             return first

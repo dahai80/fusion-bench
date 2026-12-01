@@ -224,8 +224,23 @@ class TestPositionSwap:
         assert calls["n"] == 2
         assert v.winner == "tie"
         assert v.swap_winner in ("a", "b")
-        assert v.swap_winner != v.position_map["slot1"] or True
         assert "disagreement" in v.rationale
+
+    async def test_swap_pass_is_exact_inverse_order(self, monkeypatch):
+        # The swap pass must present the exact inverse of the first order:
+        # a fixed "slot1 wins" judge then resolves the two passes to OPPOSITE
+        # true identities, forcing a tie for any seed (no 50% order collision).
+        for seed in (42, 7, 2026):
+            judge, calls = self._make_counting_judge(
+                monkeypatch, self._fixed_responder(TestPositionSwap._resp("slot1"))
+            )
+            judge.config.seed = seed
+            v = await judge.judge_pair("outA", "outB", "p")
+            assert calls["n"] == 2
+            assert v.winner == "tie"
+            # Fixed slot1-winner judge: swap winner must be the inverse
+            # order's slot1 = the first order's slot2 identity.
+            assert v.swap_winner == v.position_map["slot2"]
 
     @staticmethod
     def _fixed_responder(content):
