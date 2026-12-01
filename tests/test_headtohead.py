@@ -66,6 +66,7 @@ class TestRunAgent:
 
 class TestGenerateArmPatches:
     def test_writes_patch_records_and_survives_failures(self, tmp_path, subset, monkeypatch):
+        pytest.importorskip("fusion_eval", reason="head-to-head arms need the fusion-eval package installed")
         subset_dict, rows = subset
         calls = []
 
