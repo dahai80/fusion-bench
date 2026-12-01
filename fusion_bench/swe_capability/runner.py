@@ -27,6 +27,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
 from pathlib import Path
@@ -132,16 +133,31 @@ def default_generate(prompt: str, model: str, base_url: str) -> str:
     api_key = os.environ.get("FUSION_MLX_API_KEY", "").strip()
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
-    response = httpx.post(
-        f"{base_url.rstrip('/')}/chat/completions",
-        headers=headers,
-        json={
-            "model": model,
-            "messages": [{"role": "user", "content": prompt}],
-            "temperature": 0.0,
-        },
-        timeout=GENERATION_TIMEOUT_S,
-    )
+    url = f"{base_url.rstrip('/')}/chat/completions"
+    payload = {
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": 0.0,
+    }
+    # Transient gateway errors (429/5xx breaker trips, 401 key rotation during
+    # stress tests) clear on their own — retry with backoff instead of
+    # failing 100 episodes in one sweep.
+    response = None
+    for attempt in range(4):
+        try:
+            response = httpx.post(url, headers=headers, json=payload, timeout=GENERATION_TIMEOUT_S)
+        except httpx.TransportError:
+            if attempt >= 3:
+                raise
+            time.sleep(10.0 * (2**attempt))
+            continue
+        if response.status_code in (429, 500, 502, 503, 504) and attempt < 3:
+            time.sleep(10.0 * (2**attempt))
+            continue
+        if response.status_code == 401 and attempt < 3:
+            time.sleep(60.0 * (2**attempt))
+            continue
+        break
     response.raise_for_status()
     content = response.json()["choices"][0]["message"]["content"]
     if not isinstance(content, str) or not content.strip():

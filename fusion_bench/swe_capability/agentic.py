@@ -62,7 +62,9 @@ def _chat(base_url: str, model: str, messages: list[dict]) -> tuple[str, int]:
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
     # Transient 429/5xx and connection drops happen when parallel sessions share
-    # the gateway or fusion-mlx restarts — retry with backoff.
+    # the gateway or fusion-mlx restarts — retry with backoff. A 401 usually
+    # means the gateway rotated keys mid-run (e.g. during a stress test), so it
+    # gets a longer ladder: the same key goes back to working after a while.
     for attempt in range(4):
         try:
             response = httpx.post(
@@ -81,6 +83,11 @@ def _chat(base_url: str, model: str, messages: list[dict]) -> tuple[str, int]:
         if response.status_code in (429, 500, 502, 503, 504) and attempt < 3:
             delay = 10.0 * (2**attempt)
             logger.warning("chat attempt %d got %d — retrying in %.0fs", attempt + 1, response.status_code, delay)
+            time.sleep(delay)
+            continue
+        if response.status_code == 401 and attempt < 3:
+            delay = 60.0 * (2**attempt)
+            logger.warning("chat attempt %d got 401 (key rotated?) — retrying in %.0fs", attempt + 1, delay)
             time.sleep(delay)
             continue
         response.raise_for_status()
