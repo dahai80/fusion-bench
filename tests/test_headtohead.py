@@ -114,3 +114,41 @@ class TestBuildReport:
         assert report["task_provenance"]["manifest_sha256"]
         winners = [t["winner"] for t in report["per_task"]]
         assert winners == [None, "fc-glm"]
+
+
+class TestFairnessAssertions:
+    def test_build_report_rejects_diverged_instance_sets(self, subset):
+        subset_dict, _ = subset
+        with pytest.raises(RuntimeError, match="diverged"):
+            hh.build_report(
+                49,
+                ["cc", "fc-glm"],
+                subset_dict,
+                None,
+                {
+                    "cc": {"django__django-100": True, "sympy__sympy-200": False},
+                    "fc-glm": {"django__django-100": True},
+                },
+            )
+
+    def test_patch_records_carry_fairness_provenance(self, tmp_path, subset, monkeypatch):
+        pytest.importorskip("fusion_eval")
+        subset_dict, rows = subset
+
+        def fake_run_agent(cmd, env_over, workspace, prompt, timeout_s=hh.AGENT_TIMEOUT_S):
+            (workspace / "fix.py").write_text("fixed\n")
+            return "PATCHDATA", 0.5
+
+        def fake_ws(self, row):
+            base = tmp_path / row["instance_id"]
+            (base / "pristine").mkdir(parents=True, exist_ok=True)
+            ws = base / "workspace"
+            ws.mkdir(parents=True, exist_ok=True)
+            return base / "pristine", ws
+
+        monkeypatch.setattr(hh.AgenticGenerator, "_workspace", fake_ws)
+        patch_file = hh.generate_arm_patches("cc", subset_dict, tmp_path, rows, tmp_path, run_agent_fn=fake_run_agent)
+        recs = [json.loads(line) for line in patch_file.read_text().strip().splitlines()]
+        assert all(r["prompt_sha256"] for r in recs)
+        assert all(r["retries"] == 0 for r in recs)
+        assert [r["accepted"] for r in recs] == [True, True]
