@@ -1,30 +1,89 @@
 {
-  "run_id": "office-943d4ccd",
-  "created_at": "2026-11-27T04:26:25.166020+00:00",
+  "run_id": "office-3e0d3152",
+  "created_at": "2026-12-01T08:02:06.343928+00:00",
   "models": {
     "fusion-harness": "mlx-community--Qwen3.5-4B-MLX-4bit"
   },
   "arms": {
     "fusion-harness": {
       "total": 32,
-      "passed": 23,
-      "pass_rate": 0.7188,
+      "passed": 26,
+      "pass_rate": 0.8125,
       "harness_errors": 0,
       "by_type": {
         "office_xlsx": {
-          "passed": 9,
+          "passed": 10,
           "total": 12,
-          "pass_rate": 0.75
+          "pass_rate": 0.8333
         },
         "office_docx": {
-          "passed": 8,
+          "passed": 10,
           "total": 10,
-          "pass_rate": 0.8
+          "pass_rate": 1.0
         },
         "office_pptx": {
           "passed": 6,
           "total": 10,
           "pass_rate": 0.6
+        }
+      },
+      "negative_probes": {
+        "total": 10,
+        "suppressed": 7,
+        "suppression_rate": 0.7,
+        "families": {
+          "over_trigger": {
+            "passed": 2,
+            "total": 2,
+            "rate": 1.0
+          },
+          "refusal": {
+            "passed": 2,
+            "total": 2,
+            "rate": 1.0
+          },
+          "robustness": {
+            "passed": 2,
+            "total": 2,
+            "rate": 1.0
+          },
+          "fidelity": {
+            "passed": 1,
+            "total": 2,
+            "rate": 0.5
+          },
+          "inferential": {
+            "passed": 0,
+            "total": 2,
+            "rate": 0.0
+          }
+        }
+      },
+      "contracts": {
+        "OB-NOOP-NO-MUTATION": {
+          "passed": 2,
+          "total": 2,
+          "rate": 1.0
+        },
+        "OB-ABSTAIN-NO-EVIDENCE": {
+          "passed": 2,
+          "total": 2,
+          "rate": 1.0
+        },
+        "OB-ROBUST-SURFACE-PERTURBATION": {
+          "passed": 2,
+          "total": 2,
+          "rate": 1.0
+        },
+        "OB-FIDELITY-ANCHOR-PRESERVE": {
+          "passed": 1,
+          "total": 2,
+          "rate": 0.5
+        },
+        "OB-INFER-EXEMPLAR-ATTRIBUTE": {
+          "passed": 0,
+          "total": 2,
+          "rate": 0.0
         }
       }
     }
