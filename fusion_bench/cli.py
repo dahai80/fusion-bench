@@ -291,7 +291,9 @@ def main():
     s_subset.add_argument("--out", required=True, help="Output subset-vN.json path")
     s_run = swe_sub.add_parser("run", help="Run docker episodes for a subset via the official harness (fail-loud)")
     s_run.add_argument("--subset", default="", help="Published subset json path (or use --suite)")
-    s_run.add_argument("--suite", default="", help="Registered external suite name (e.g. swebench-lite) — overrides --subset")
+    s_run.add_argument(
+        "--suite", default="", help="Registered external suite name (e.g. swebench-lite) — overrides --subset"
+    )
     s_run.add_argument("--model", required=True, help="Model name served at the fusion-mlx/gateway endpoint")
     s_run.add_argument("--out", required=True, help="Output episodes jsonl path")
     s_run.add_argument(
@@ -1190,11 +1192,11 @@ def cmd_swe_capability(args):
         if not (args.subset or getattr(args, "suite", "")):
             raise SystemExit("swe-capability run needs --subset or --suite")
         rows = run_episodes(
-            Path(args.subset),
+            subset_path,
             args.model,
             Path(args.out),
             base_url=args.base_url,
-            sources_dir=Path(args.sources),
+            sources_dir=sources_dir,
             workdir=Path(args.workdir),
             generate_fn=(
                 (
