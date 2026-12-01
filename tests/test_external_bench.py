@@ -33,8 +33,10 @@ class TestConvertRow:
         assert row["repo"] == "django"
         assert row["number"] == 16379
         assert row["base"]["sha"] == "abc123def4567890"
-        assert row["f2p_tests"] == ["test_resolver"]
-        assert row["p2p_tests"] == ["test_other"]
+        assert row["f2p_tests"]["test_resolver"] == {"run": "PASS", "test": "FAIL", "fix": "PASS"}
+        assert row["p2p_tests"]["test_other"] == {"run": "PASS", "test": "PASS", "fix": "PASS"}
+        assert row["s2p_tests"] == {} and row["n2p_tests"] == {}
+        assert row["run_result"]["passed_count"] == 0
         assert row["fix_patch"].startswith("diff --git")
         assert "broken in the resolver" in row["body"]
         assert row["instance_id"] == "django__django-16379"
@@ -123,3 +125,50 @@ class TestLoadExternalSubset:
         monkeypatch.setattr(swebench, "EXTERNAL_SUITES", {"swebench-lite": ("swebench-lite-50.json", fake_root)})
         with pytest.raises(ValueError, match="sha256 drift"):
             swebench.load_external_subset("swebench-lite")
+
+
+class TestDatasetSchemaShape:
+    def test_convert_row_emits_dict_shaped_test_collections(self):
+        import pandas as pd
+
+        from fusion_bench.external_bench.swebench import convert_row
+
+        row = pd.Series(
+            {
+                "repo": "django/django",
+                "instance_id": "django__django-100",
+                "problem_statement": "bug",
+                "FAIL_TO_PASS": '["t1", "t2"]',
+                "PASS_TO_PASS": '["t3"]',
+                "base_commit": "abc",
+                "patch": "p",
+                "test_patch": "tp",
+            }
+        )
+        converted = convert_row(row)
+        for field in ("f2p_tests", "p2p_tests", "fixed_tests", "s2p_tests", "n2p_tests"):
+            assert isinstance(converted[field], dict), field
+        assert converted["f2p_tests"]["t1"] == {"run": "PASS", "test": "FAIL", "fix": "PASS"}
+        assert converted["p2p_tests"]["t3"] == {"run": "PASS", "test": "PASS", "fix": "PASS"}
+        assert converted["run_result"]["passed_count"] == 0
+
+    def test_all_manifest_rows_decode_through_upstream_dataset(self):
+        # Acceptance #105: every emitted row roundtrips through the unmodified
+        # upstream Dataset decoder (skip when the harness tree is absent).
+        pytest.importorskip("multi_swe_bench.harness.dataset")
+        import glob
+
+        from multi_swe_bench.harness.dataset import Dataset
+
+        from fusion_bench.external_bench.swebench import BENCH_ROOT
+
+        sources = sorted(glob.glob(str(BENCH_ROOT / "sources" / "swebench-lite" / "*.jsonl")))
+        assert sources, "swebench-lite sources missing — run build_subset_manifest first"
+        n = 0
+        for path in sources:
+            with open(path, encoding="utf-8") as fh:
+                for line in fh:
+                    if line.strip():
+                        Dataset.from_json(line)
+                        n += 1
+        assert n == 50

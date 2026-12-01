@@ -1096,3 +1096,35 @@ class TestGenerationResilience:
                 generate_fn=fake_generate,
             )
         assert not docker_called
+
+    def test_generate_patches_resume_reuses_existing_patches(self, tmp_path):
+        src = tmp_path / "src"
+        src.mkdir()
+        ids = ["a__b-1", "a__b-2"]
+        with open(src / "go__a__b_dataset.jsonl", "w") as fh:
+            for i in ids:
+                fh.write(json.dumps({"instance_id": i, "title": "t", "body": "b"}) + "\n")
+        subset = {
+            "instances": [{"instance_id": i, "lang": "go", "repo": "b"} for i in ids],
+            "sources": [{"file": "go__a__b_dataset.jsonl"}],
+        }
+        subset_path = tmp_path / "subset.json"
+        subset_path.write_text(json.dumps(subset))
+        # Prior run: instance 1 has a real patch, instance 2 failed with an
+        # empty patch — resume must reuse 1 and regenerate only 2.
+        out = tmp_path / "p.jsonl"
+        prior = [
+            {"org": "a", "repo": "b", "number": 1, "fix_patch": "diff --git a/kept"},
+            {"org": "a", "repo": "b", "number": 2, "fix_patch": ""},
+        ]
+        out.write_text("".join(json.dumps(r) + "\n" for r in prior))
+        calls = []
+
+        def gen(prompt, row):
+            calls.append(row["instance_id"])
+            return f"diff --git a/new {row['instance_id']}"
+
+        patches, failed = generate_patches(subset_path, src, out, "m", generate_fn=gen, resume=True)
+        assert calls == ["a__b-2"]
+        assert failed == []
+        assert [p["fix_patch"] for p in patches] == ["diff --git a/kept", "diff --git a/new a__b-2"]

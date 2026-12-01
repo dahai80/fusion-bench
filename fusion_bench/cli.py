@@ -345,6 +345,11 @@ def main():
         default="/tmp/msw-eval",
         help="Scratch dir for patches, harness config and reports (default /tmp/msw-eval)",
     )
+    s_run.add_argument(
+        "--resume",
+        action="store_true",
+        help="Reuse non-empty patches already in the workdir patches file; generate only the missing instances (issue #105)",
+    )
     s_report = swe_sub.add_parser("report", help="Build the capability report from real episode rows")
     s_report.add_argument("--episodes", required=True, help="Episodes jsonl written by `swe-capability run`")
     s_report.add_argument("--subset", default="", help="Subset json path (recorded in the config block)")
@@ -1282,6 +1287,7 @@ def cmd_swe_capability(args):
             ),
             generator=args.generator,
             revision_rounds=args.revision_rounds,
+            resume=getattr(args, "resume", False),
         )
         print(f"SWE episodes written to {args.out} ({len(rows)} rows)")
         return

@@ -249,6 +249,7 @@ def generate_patches(
     base_url: str | None = None,
     generate_fn=None,
     max_workers: int = 4,
+    resume: bool = False,
 ) -> tuple[list[dict], list[str]]:
     """Stage 1 — produce upstream-format patch rows for every subset instance.
 
@@ -258,6 +259,9 @@ def generate_patches(
     and contract errors still raise. Generation runs with up to max_workers
     concurrent instances (the gateway serves parallel chat requests); output
     order follows the subset order regardless of completion order.
+    With resume=True, non-empty patches already in out_path are reused and
+    only missing instances are generated (#105 — a crashed run must not
+    re-pay a finished generation stage).
     """
     subset = json.loads(Path(subset_path).read_text(encoding="utf-8"))
     rows = load_source_rows(subset, sources_dir)
@@ -299,7 +303,27 @@ def generate_patches(
         return patches
 
     with ThreadPoolExecutor(max_workers=max(1, max_workers)) as pool:
-        futures = {pool.submit(_one, inst): inst["instance_id"] for inst in subset["instances"]}
+        pending = subset["instances"]
+        if resume and out_path.exists():
+            done: dict[str, dict] = {}
+            for line in out_path.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                rec = json.loads(line)
+                if rec.get("fix_patch", "").strip():
+                    done[f"{rec['org']}__{rec['repo']}-{rec['number']}"] = rec
+            if done:
+                for instance_id, rec in done.items():
+                    if instance_id in {i["instance_id"] for i in pending}:
+                        results[instance_id] = (rec, None)
+                logger.info(
+                    "resume: reusing %d patches from %s, generating the remaining %d",
+                    len(results),
+                    out_path,
+                    len(pending) - len(results),
+                )
+                pending = [i for i in pending if i["instance_id"] not in results]
+        futures = {pool.submit(_one, inst): inst["instance_id"] for inst in pending}
         for future in as_completed(futures):
             instance_id, patch, err = future.result()
             results[instance_id] = (patch, err)
@@ -505,6 +529,7 @@ def run_episodes(
     generate_fn=None,
     generator: str = "single-shot",
     revision_rounds: int = 0,
+    resume: bool = False,
 ) -> list[dict]:
     """Generate patches (ours) then evaluate via the upstream harness; emit episode rows."""
     subset_path = Path(subset_path)
@@ -520,7 +545,7 @@ def run_episodes(
     workdir = Path(workdir) if workdir is not None else Path("/tmp/msw-eval")
     patch_files = workdir / "patches" / "model-patches.jsonl"
     patches, failed_ids = generate_patches(
-        subset_path, sources_dir, patch_files, model, base_url=base_url, generate_fn=generate_fn
+        subset_path, sources_dir, patch_files, model, base_url=base_url, generate_fn=generate_fn, resume=resume
     )
     # Issue #104 circuit breaker: a gateway outage / rate-limit window
     # mass-fails generation; feeding the harness a mostly-empty patch set
