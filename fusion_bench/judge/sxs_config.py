@@ -20,6 +20,10 @@ class SxSConfig:
     temperature: float = 0.0
     seed: int = 42
     max_tokens: int = 1024
+    # Position-swap consistency (arXiv 2610.12083): the pair is judged in both
+    # presentation orders; disagreeing winners downgrade to tie. Doubles judge
+    # calls; opt-in (False = single-order legacy behavior, byte-identical).
+    position_swap: bool = False
 
     def __post_init__(self):
         if not self.criteria:
@@ -35,6 +39,9 @@ class SxSVerdict:
     rationale: str = ""
     position_map: dict[str, str] = field(default_factory=dict)  # slot->true_id
     raw_response: str = ""
+    # True-identity winner from the reversed-order pass when position_swap is
+    # on ("" when disabled or the second pass failed — inconclusive, not a tie).
+    swap_winner: str = ""
 
     @property
     def avg_a(self) -> float:
@@ -52,6 +59,7 @@ class SxSVerdict:
             "avg_a": self.avg_a,
             "avg_b": self.avg_b,
             "rationale": self.rationale,
+            "swap_winner": self.swap_winner,
         }
 
 
