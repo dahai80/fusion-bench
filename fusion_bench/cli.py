@@ -1189,9 +1189,24 @@ def cmd_headtohead(args):
     manifest_file, manifest_root = EXTERNAL_SUITES[args.suite]
     manifest_path = manifest_root / manifest_file
     results = {}
+    prompt_hashes: dict[str, dict[str, str]] = {}
     for arm in arms:
         patch_file = generate_arm_patches(arm, subset, sources_dir, rows, Path(args.workdir))
+        # Fairness assertion (issue #91): every arm must see byte-identical
+        # task text per instance — a prompt drift invalidates the comparison.
+        arm_hashes = {}
+        for line in patch_file.read_text(encoding="utf-8").strip().splitlines():
+            rec = _json.loads(line)
+            arm_hashes[rec["instance_id"]] = rec.get("prompt_sha256", "")
+        prompt_hashes[arm] = arm_hashes
         results[arm] = evaluate_arm(subset_path, patch_file, sources_dir, Path(args.workdir))
+    first_arm_hashes = prompt_hashes[arms[0]]
+    for arm in arms[1:]:
+        if prompt_hashes[arm] != first_arm_hashes:
+            raise RuntimeError(
+                f"headtohead fairness violated: arm {arm} task text diverges from {arms[0]} "
+                "(prompt_sha256 mismatch) — comparison invalid, refusing to score"
+            )
     report = build_report(args.week, arms, subset, manifest_path, results)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(_json.dumps(report, indent=2) + "\n", encoding="utf-8")
