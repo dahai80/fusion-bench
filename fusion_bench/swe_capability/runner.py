@@ -542,6 +542,10 @@ def run_episodes(
     # Issue #103: a broken harness checkout otherwise costs a full generation
     # stage before the eval subprocess dies on a shadowed import.
     preflight_harness_import(harness_repo() if harness_dir is None else harness_dir)
+    out_path = Path(out_path)
+    # Issue #105 follow-up: the episodes file may land in a not-yet-created
+    # results tree — a full run must not die at the final append.
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     workdir = Path(workdir) if workdir is not None else Path("/tmp/msw-eval")
     patch_files = workdir / "patches" / "model-patches.jsonl"
     patches, failed_ids = generate_patches(
