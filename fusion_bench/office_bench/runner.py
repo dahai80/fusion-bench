@@ -35,11 +35,29 @@ from .tasks import (
     SYSTEM_PROMPT,
     OfficeTask,
 )
+from .tool_hints import ToolHintTracker
 from .validators import extract_text
 
 logger = logging.getLogger(__name__)
 
 ARM = "fusion-harness"
+
+
+class ToolHintRunner(FusionHarnessRunner):
+    """Issue #101: injects one-shot tool-signature hints after the same
+    tool-call family fails N consecutive times. 0 keeps legacy behavior."""
+
+    def __init__(self, *args, tool_hint_fails: int = 0, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.tracker = ToolHintTracker(tool_hint_fails)
+
+    @property
+    def tool_hints_fired(self) -> int:
+        return self.tracker.fired_count
+
+    async def _execute(self, command: str, workspace: Path) -> tuple[str, bool]:
+        output, is_error = await super()._execute(command, workspace)
+        return self.tracker.observe(command, output, is_error), is_error
 
 
 def _snapshot(workspace: Path) -> dict[str, str]:
@@ -383,6 +401,7 @@ async def run_office(
     repeat: int = 1,
     only_type: str = "",
     limit: int = 0,
+    tool_hint_fails: int = 0,
 ) -> dict:
     # Candidate-skill injection (fusion-bench#71, fusion-skills#15): the
     # experiment arm, not a harness builtin — harness_injection_audit()
@@ -428,10 +447,18 @@ async def run_office(
             }
         workspace = out_dir / "workspaces" / (task.task_id if repeat == 1 else f"{task.task_id}-r{repeat_idx}")
         task.materialize(workspace)
-        # #107: the core loop must receive the injected system prompt too —
-        # passing bare SYSTEM_PROMPT here silently ran every skills#15 A/B
-        # core arm unskilled (only probe families got the skill text).
-        runner = FusionHarnessRunner(RetryingClient(client), max_steps=max_steps, system_prompt=system_prompt)
+        # #107: the core loop must receive the injected system prompt too.
+        # #101: wrap in ToolHintRunner when tool-signature hints are enabled.
+        if tool_hint_fails > 0:
+            runner = ToolHintRunner(
+                RetryingClient(client),
+                max_steps=max_steps,
+                system_prompt=system_prompt,
+                tool_hint_fails=tool_hint_fails,
+            )
+            logger.info("tool-signature hints enabled: fire after %d consecutive family failures", tool_hint_fails)
+        else:
+            runner = FusionHarnessRunner(RetryingClient(client), max_steps=max_steps, system_prompt=system_prompt)
         result = await runner.run(to_harness_task(task), workspace)
         # Engine can die mid-task (connection-refused flaps) and the retry
         # window is shorter than a fusion-mlx cold start — re-run the task
@@ -480,6 +507,7 @@ async def run_office(
                         "score": score,
                         "verify_detail": detail,
                         "verify_retries": getattr(result, "verify_retries", 0),
+                        "tool_hints_fired": getattr(runner, "tool_hints_fired", 0),
                         "harness_error": harness_error,
                         "model": model,
                     }
@@ -495,6 +523,7 @@ async def run_office(
             "score": score,
             "verify_detail": detail,
             "verify_retries": getattr(result, "verify_retries", 0),
+            "tool_hints_fired": getattr(runner, "tool_hints_fired", 0),
             "run_error": result.error or "",
             "harness_error": harness_error,
             "tokens_in": result.tokens_in,
