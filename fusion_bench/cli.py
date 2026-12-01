@@ -298,6 +298,19 @@ def main():
     hh_parser.add_argument("--out", required=True, help="Output report JSON path")
     hh_parser.set_defaults(func=lambda a: None)
 
+    # mine (#94) — weekly hard-case mining from gateway + fusion-code captures
+    mine_parser = subparsers.add_parser(
+        "mine",
+        help="Mine weekly hard-case candidates from capture layers into a triage queue (issue #94)",
+    )
+    mine_parser.add_argument("--week", type=int, required=True, help="ISO week number to mine")
+    mine_parser.add_argument(
+        "--outcomes-dir", default=None, help="fusion-code outcomes dir (default ~/.fusion-code/outcomes)"
+    )
+    mine_parser.add_argument("--gateway-export", default=None, help="gw#755 correlation rows JSONL export path")
+    mine_parser.add_argument("--out", default=None, help="Triage queue output path (default bench/mining/week-N/candidates.json)")
+    mine_parser.set_defaults(func=lambda a: None)
+
     # swe-capability (#74) — public code capability score (Multi-SWE-bench, M1)
     swe_parser = subparsers.add_parser(
         "swe-capability",
@@ -576,6 +589,7 @@ def main():
         "durability": lambda: cmd_durability(args),
         "swe-capability": lambda: cmd_swe_capability(args),
         "headtohead": lambda: cmd_headtohead(args),
+        "mine": lambda: cmd_mine(args),
         "golden": lambda: cmd_golden(args),
         "compare": lambda: asyncio.run(cmd_compare(args)),
         "gates": lambda: cmd_gates(args),
@@ -1175,6 +1189,26 @@ def cmd_durability(args):
             print(f"[durability-verify] drift: {drift}")
         raise SystemExit(1)
     print(f"Durability verify: pass ({args.dataset} reproduces {args.report})")
+
+
+def cmd_mine(args):
+    """Weekly hard-case mining (#94): join gateway correlation rows with
+    fusion-code outcome events on correlation id, rank candidate hard cases,
+    write the triage queue. Local + read-only on both sources, no LLM calls —
+    human triage required before anything enters a task pool."""
+    from .mining.hardcase import run_mine
+
+    result = run_mine(
+        args.week,
+        outcomes_dir=Path(args.outcomes_dir) if args.outcomes_dir else None,
+        gateway_export=Path(args.gateway_export) if args.gateway_export else None,
+        out=Path(args.out) if args.out else None,
+    )
+    print(
+        f"mining week {result['week']}: {result['outcome_events']} outcome events, "
+        f"{result['gateway_rows']} gateway rows -> {result['candidates']} candidates "
+        f"(queue: {result['queue']}; triage required)"
+    )
 
 
 def cmd_headtohead(args):

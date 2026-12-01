@@ -25,7 +25,8 @@ Run, benchmark, and auto-tune AI models on Apple Silicon — entirely local, no 
 
 [![Tests](https://img.shields.io/badge/Tests-1060-success.svg)](tests/)
 [![Python](https://img.shields.io/badge/Python-3.12+-3776AB.svg)](https://www.python.org/)
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)[![CI](https://github.com/dahai80/fusion-bench/actions/workflows/ci.yml/badge.svg)](https://github.com/dahai80/fusion-bench/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+[![CI](https://github.com/dahai80/fusion-bench/actions/workflows/ci.yml/badge.svg)](https://github.com/dahai80/fusion-bench/actions/workflows/ci.yml)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 
 [Quick Start](#quick-start) · [CLI Reference](#cli-reference) · [Architecture](#architecture) · [API Docs](https://github.com/dahai80/fusion-bench/tree/main/docs/api) · [Documentation](docs/)
@@ -160,6 +161,7 @@ asyncio.run(main())
 | `fusion-bench harness-bench --model <m> [--harnesses] [--runs]` | Same-model harness comparison: mini-swe vs fusion-harness (issue #48) |
 | `fusion-bench swe-capability <generate\|run\|verify> [options]` | Multi-SWE-bench capability scoring via the upstream docker harness (issues #74/#76/#78); `--suite swebench-lite` runs the external 50-task suite (issue #90) |
 | `fusion-bench headtohead --week <n> [--arms] [--suite]` | Weekly fusion-code vs Claude Code head-to-head on the external suite (issue #91) |
+| `fusion-bench mine --week <n> [--gateway-export] [--outcomes-dir] [--out]` | Weekly hard-case mining from gateway + fusion-code captures into a triage queue — local, read-only, LLM-free (issue #94) |
 
 REST-only: `POST /api/v1/judges/sxs/run` (double-blind pairwise SxS judge — returns winner/per-criterion scores/rationale plus the slot `position_map`; optional persistence) and `GET /api/v1/judges/sxs/runs` (recent runs from `~/.fusion-bench/sxs_runs.db`) — issue #41.
 
@@ -481,6 +483,10 @@ scripts/release.sh
 [Apache License 2.0](LICENSE)
 
 ## Changelog
+
+### v0.4.56 (2026-12-01)
+
+- **Feat #94 — weekly hard-case mining (fusion#17 flywheel consumption half)**. New `fusion_bench/mining/hardcase.py` + `fusion-bench mine --week N`: joins gw#755 gateway correlation rows (JSONL export) with fusion-code outcome events (`~/.fusion-code/outcomes/week-N.jsonl`) on `correlation_id`, ranks candidate hard cases by outcome severity (reverted 3 / edited_after_accept 2 / rejected 1) x transport anomaly (retries/timeouts/5xx), writes a triage queue with `triage_required: true, auto_promotion: false`. Local + read-only on both sources, zero LLM calls; zero-effect (empty queue, never an error) when capture is off or the week is empty. 5 tests.
 
 ### v0.4.55 (2026-12-01)
 
