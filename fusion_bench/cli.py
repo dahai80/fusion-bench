@@ -244,6 +244,12 @@ def main():
         default=0,
         help="Core-task slice: first N tasks after --only-type filtering (0 = all)",
     )
+    ob_parser.add_argument(
+        "--tool-hint-fails",
+        type=int,
+        default=0,
+        help="Inject a one-shot introspected tool-signature hint after the same tool-call family fails N consecutive times (0 = off, issue #101)",
+    )
     ob_parser.set_defaults(func=lambda a: None)
 
     # ab-gate (#69) — C4 contract-gated skill A/B report over office-bench runs
@@ -1071,6 +1077,7 @@ async def cmd_office_bench(args):
         skill_name=getattr(args, "skill_name", ""),
         only_type=getattr(args, "only_type", ""),
         limit=getattr(args, "limit", 0),
+        tool_hint_fails=getattr(args, "tool_hint_fails", 0),
     )
     arm = summary["arms"]["fusion-harness"]
     print(
