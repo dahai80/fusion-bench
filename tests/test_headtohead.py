@@ -66,6 +66,9 @@ class TestRunAgent:
 
 class TestGenerateArmPatches:
     def test_writes_patch_records_and_survives_failures(self, tmp_path, subset, monkeypatch):
+        # generate_arm_patches resolves arms via the sibling fusion-eval
+        # project (not on PyPI, absent in CI) — skip rather than fail.
+        pytest.importorskip("fusion_eval")
         subset_dict, rows = subset
         calls = []
 
