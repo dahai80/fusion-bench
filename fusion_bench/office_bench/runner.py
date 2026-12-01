@@ -105,6 +105,14 @@ SVCTL = Path.home() / "fusion" / "fusion-supervisor" / "target" / "release" / "f
 MLXCTL = Path.home() / "fusion" / "fusion-mlx" / "start.sh"
 
 
+def _select_core_tasks(only_type: str = "") -> list:
+    """Core-task slice selector. --only-type accepts one value or a
+    comma-separated list (task_type or app, e.g. office_xlsx,office_pptx)
+    so one skill A/B run can cover several families (fusion-skills#15)."""
+    only_types = [s.strip() for s in only_type.split(",") if s.strip()]
+    return [t for t in OFFICE_TASKS if not only_types or t.task_type in only_types or t.app in only_types]
+
+
 def _probe(mlx_url: str) -> bool:
     try:
         return httpx.get(f"{mlx_url}/models", timeout=10.0).status_code in (200, 401)
@@ -383,7 +391,7 @@ async def run_office(
     # Task slice (fusion-skills#15 E2E demo): restrict the core task list to
     # one app type and/or the first N tasks. Probe families always run in
     # full — the G1 mutation gate needs them regardless of slice size.
-    core_tasks = [t for t in OFFICE_TASKS if not only_type or t.task_type == only_type or t.app == only_type]
+    core_tasks = _select_core_tasks(only_type)
     if limit and limit > 0:
         core_tasks = core_tasks[:limit]
     if only_type or limit:
