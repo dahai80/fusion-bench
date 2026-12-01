@@ -159,6 +159,8 @@ asyncio.run(main())
 | `fusion-bench judge <create\|list\|show\|delete> [options]` | Manage LLM-as-Judge scoring configs (R1 JUDGE) |
 | `fusion-bench profile [--runs] [--max-tokens] [--enable-full-profile]` | Backend-abstracted inference profiler (issue #40) |
 | `fusion-bench harness-bench --model <m> [--harnesses] [--runs]` | Same-model harness comparison: mini-swe vs fusion-harness (issue #48) |
+| `fusion-bench swe-capability <generate\|run\|verify> [options]` | Multi-SWE-bench capability scoring via the upstream docker harness (issues #74/#76/#78); `--suite swebench-lite` runs the external 50-task suite (issue #90) |
+| `fusion-bench headtohead --week <n> [--arms] [--suite]` | Weekly fusion-code vs Claude Code head-to-head on the external suite (issue #91) |
 
 REST-only: `POST /api/v1/judges/sxs/run` (double-blind pairwise SxS judge — returns winner/per-criterion scores/rationale plus the slot `position_map`; optional persistence) and `GET /api/v1/judges/sxs/runs` (recent runs from `~/.fusion-bench/sxs_runs.db`) — issue #41.
 
@@ -255,6 +257,24 @@ fusion-bench harness-bench --model mlx-community--Qwen3.5-4B-MLX-4bit \
 ```
 
 The `fusion-harness` arm needs `fusion_harness` importable (pure stdlib): `pip install -e fusion-harness`. Without it the arm reports a skip error and `mini-swe` still runs. Also exposed as the `harness-bench` executor plugin (L4) for Pipeline/REST scheduling. Sample report: `benchmarks/results/harness-comparison/`.
+
+---
+
+## External Task Suites & Weekly Head-to-Head (issues #90/#91)
+
+Capability scoring against third-party task sources — no self-authored tasks, verdicts always from the unmodified upstream harness:
+
+- **External SWE-bench-lite suite (#90)** — deterministic 50-task subset of `princeton-nlp/SWE-bench_Lite`, converted to the Multi-SWE-bench schema and pinned by per-source sha256 (`bench/external/swebench-lite-50.json`, seed 90). Rows whose repo has no upstream harness support fail closed at conversion time, never silently skipped. Run with `fusion-bench swe-capability run --suite swebench-lite ...` (subset + sources resolve automatically; `--subset`/`--sources` still work for custom slices).
+- **Weekly head-to-head (#91)** — `fusion-bench headtohead --week 49` runs two agent arms (default `cc,fc-glm`, configurable via `--arms`) over the identical external suite: per-instance repo workspace, agent prompt from the issue text only, patch captured as `git diff` vs pristine. Scoring pass/fail from the upstream docker harness — no LLM judge. Report records task provenance (source dataset + manifest sha256) and per-task winners (sole resolver wins; tie/both-fail = no winner).
+
+```bash
+# 50-task external baseline through the swe-capability pipeline
+fusion-bench swe-capability run --suite swebench-lite --generator agentic \
+    --workdir /tmp/swebench-run
+
+# weekly fusion-code vs Claude Code gap report
+fusion-bench headtohead --week 49 --arms cc,fc-glm --out benchmarks/results/headtohead/week49.json
+```
 
 ---
 
@@ -462,6 +482,12 @@ scripts/release.sh
 [Apache License 2.0](LICENSE)
 
 ## Changelog
+
+### v0.4.55 (2026-12-01)
+
+- **Feat #90 — external SWE-bench-lite 50-task suite**. `fusion_bench/external_bench/swebench.py`: converts `princeton-nlp/SWE-bench_Lite` rows to the Multi-SWE-bench dataset schema (same `instance_id` format, `fix_patch`/`test_patch`/`f2p_tests`/`p2p_tests`/`base{sha}`), seeded per-repo quota subset (seed 90) spread across all 12 harness-supported python repos, per-source sha256 pinned manifest at `bench/external/swebench-lite-50.json` with sources under `bench/external/sources/swebench-lite/`. Fail-closed everywhere: rows with empty problem_statement / no FAIL_TO_PASS / non-numeric PR suffix rejected at conversion, repos without upstream harness support rejected (never silently skipped), source sha256 drift aborts `load_external_subset`. CLI: `swe-capability run --suite swebench-lite` auto-resolves subset + sources (fixes the `--subset`/`--sources` wiring so the suite flag is actually honored). 11 new tests.
+- **Feat #91 — weekly fusion-code vs Claude Code head-to-head harness**. `fusion_bench/headtohead/runner.py`: runs each configured arm (default `cc,fc-glm`, resolved via `fusion_eval.arms.arm_env`) over the identical external suite checkouts — agent prompt built from issue text only, patch captured as `git diff` pristine vs workspace, fail-loud on nonzero agent exit or empty diff (never scored as a silent loss; per-instance failures recorded with empty patch + error). Scoring through the unmodified upstream docker harness (`evaluate_patches` → `resolved_ids`), no self-authored verify, no LLM judge. `fusion-bench headtohead --week N` writes the weekly gap report with task provenance (source dataset + manifest sha256), per-arm totals/win_rate, per-task winners (sole resolver wins; tie/both-fail = no winner). 5 new tests.
+- Retry hardening for both arms from real episode debugging: 401 (gateway key-rotation window) retry ladders added to `swe_capability/agentic.py::_chat` and `runner.py::default_generate` alongside the existing 429/5xx/transport backoff (#92). 1041 collected.
 
 ### v0.4.54 (2026-11-30)
 

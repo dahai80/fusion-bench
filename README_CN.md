@@ -124,6 +124,8 @@ asyncio.run(main())
 | `fusion-bench quant [--model] [--levels]` | 量化等级对比 |
 | `fusion-bench profile [--runs] [--max-tokens] [--enable-full-profile]` | 后端抽象推理性能剖析器（issue #40） |
 | `fusion-bench harness-bench --model <m> [--harnesses] [--runs]` | 同模型 harness 横评：mini-swe vs fusion-harness（issue #48） |
+| `fusion-bench swe-capability <generate\|run\|verify> [options]` | 经上游 docker harness 的 Multi-SWE-bench 能力评分（issues #74/#76/#78）；`--suite swebench-lite` 运行外部 50 题套件（issue #90） |
+| `fusion-bench headtohead --week <n> [--arms] [--suite]` | 每周 fusion-code vs Claude Code 外部套件对抗评测（issue #91） |
 
 仅 REST：`POST /api/v1/judges/sxs/run`（双盲成对 SxS 评审 — 返回 winner/逐维评分/rationale 及槽位 `position_map`；可选持久化）与 `GET /api/v1/judges/sxs/runs`（最近运行记录，`~/.fusion-bench/sxs_runs.db`）— issue #41。
 
@@ -176,6 +178,24 @@ fusion-bench harness-bench --model mlx-community--Qwen3.5-4B-MLX-4bit \
 ```
 
 `fusion-harness` 分支需可 import `fusion_harness`（纯标准库）：`pip install -e fusion-harness`。缺失时该分支报跳过错误，`mini-swe` 照常运行。同时以 `harness-bench` executor 插件（L4）暴露给 Pipeline/REST 调度。样例报告：`benchmarks/results/harness-comparison/`。
+
+---
+
+## 外部任务套件与每周对抗评测 (issues #90/#91)
+
+针对第三方任务源的能力评分 — 不用自建任务，判定一律来自未修改的上游 harness：
+
+- **外部 SWE-bench-lite 套件 (#90)** — `princeton-nlp/SWE-bench_Lite` 的确定性 50 题子集，转换为 Multi-SWE-bench schema 并以逐源 sha256 固定（`bench/external/swebench-lite-50.json`，seed 90）。上游 harness 不支持的仓库在转换期 fail-closed 拒绝，绝不静默跳过。运行：`fusion-bench swe-capability run --suite swebench-lite ...`（子集与 sources 自动解析；`--subset`/`--sources` 仍可用于自定义切片）。
+- **每周对抗评测 (#91)** — `fusion-bench headtohead --week 49` 让两个 agent 分支（默认 `cc,fc-glm`，`--arms` 可配）在相同外部套件上对决：每题独立仓库 workspace，prompt 只含 issue 文本，补丁以 `git diff` 对比 pristine 捕获。评分走上游 docker harness 的 pass/fail — 无 LLM 评审。报告记录任务溯源（源数据集 + manifest sha256）与逐题胜者（唯一解决者胜；平局/双败 = 无胜者）。
+
+```bash
+# 50 题外部基线，走 swe-capability 管线
+fusion-bench swe-capability run --suite swebench-lite --generator agentic \
+    --workdir /tmp/swebench-run
+
+# 每周 fusion-code vs Claude Code 差距报告
+fusion-bench headtohead --week 49 --arms cc,fc-glm --out benchmarks/results/headtohead/week49.json
+```
 
 ---
 
