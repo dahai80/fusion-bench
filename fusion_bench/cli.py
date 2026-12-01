@@ -280,6 +280,18 @@ def main():
     d_ver.add_argument("--report", required=True, help="Published durability-report.json to verify")
     dur_parser.set_defaults(func=lambda a: None)
 
+    # headtohead (#91) — weekly fusion-code vs Claude Code gap report on external tasks
+    hh_parser = subparsers.add_parser(
+        "headtohead",
+        help="Weekly head-to-head gap report on the external suite (issue #91)",
+    )
+    hh_parser.add_argument("--week", type=int, required=True, help="ISO week number for the report")
+    hh_parser.add_argument("--suite", default="swebench-lite", help="Registered external suite name")
+    hh_parser.add_argument("--arms", default="cc,fc-glm", help="Comma-separated arm names (fusion-eval arm wiring)")
+    hh_parser.add_argument("--workdir", required=True, help="Workspace root for agent checkouts + eval dirs")
+    hh_parser.add_argument("--out", required=True, help="Output report JSON path")
+    hh_parser.set_defaults(func=lambda a: None)
+
     # swe-capability (#74) — public code capability score (Multi-SWE-bench, M1)
     swe_parser = subparsers.add_parser(
         "swe-capability",
@@ -552,6 +564,7 @@ def main():
         "ab-gate": lambda: cmd_ab_gate(args),
         "durability": lambda: cmd_durability(args),
         "swe-capability": lambda: cmd_swe_capability(args),
+        "headtohead": lambda: cmd_headtohead(args),
         "golden": lambda: cmd_golden(args),
         "compare": lambda: asyncio.run(cmd_compare(args)),
         "gates": lambda: cmd_gates(args),
@@ -1150,6 +1163,42 @@ def cmd_durability(args):
             print(f"[durability-verify] drift: {drift}")
         raise SystemExit(1)
     print(f"Durability verify: pass ({args.dataset} reproduces {args.report})")
+
+
+def cmd_headtohead(args):
+    """Weekly head-to-head gap report over the external suite (issue #91).
+
+    Task pool = registered external suite only (no self-authored tasks).
+    Scoring = unmodified third-party harness verdicts; winner = sole arm that
+    resolved a task; ties and double-losses count for nobody."""
+    import json as _json
+    import tempfile
+
+    from .external_bench.swebench import EXTERNAL_SUITES, load_external_subset
+    from .headtohead.runner import build_report, evaluate_arm, generate_arm_patches
+    from .swe_capability.runner import load_source_rows
+
+    arms = [a.strip() for a in args.arms.split(",") if a.strip()]
+    if not arms:
+        raise SystemExit("headtohead needs at least one arm in --arms")
+    subset, sources_dir = load_external_subset(args.suite)
+    tmp = Path(tempfile.mkdtemp(prefix=f"headtohead-{args.suite}-"))
+    subset_path = tmp / "subset.json"
+    subset_path.write_text(_json.dumps(subset, indent=2) + "\n", encoding="utf-8")
+    rows = load_source_rows(subset, sources_dir)
+    manifest_file, manifest_root = EXTERNAL_SUITES[args.suite]
+    manifest_path = manifest_root / manifest_file
+    results = {}
+    for arm in arms:
+        patch_file = generate_arm_patches(arm, subset, sources_dir, rows, Path(args.workdir))
+        results[arm] = evaluate_arm(subset_path, patch_file, sources_dir, Path(args.workdir))
+    report = build_report(args.week, arms, subset, manifest_path, results)
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.out).write_text(_json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    for arm in arms:
+        t = report["totals"][arm]
+        print(f"headtohead W{args.week} {arm}: {t['resolved']}/{t['total']} resolved, win_rate={t['win_rate']}")
+    print(f"Head-to-head report written to {args.out}")
 
 
 def cmd_swe_capability(args):

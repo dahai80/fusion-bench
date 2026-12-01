@@ -1,0 +1,156 @@
+"""Weekly head-to-head: fusion-code vs Claude Code on external tasks (issue #91).
+
+Arms run on identical repo checkouts from the external suite (#90); scoring is
+pass/fail from the unmodified third-party harness — no self-authored verify, no
+LLM judge. Task provenance (source dataset + manifest sha256) is recorded in
+every report.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import subprocess
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+from fusion_bench.external_bench.swebench import SOURCE_DATASET, sha256_file
+from fusion_bench.swe_capability.agentic import AgenticGenerator, _git_diff
+
+logger = logging.getLogger(__name__)
+
+AGENT_TIMEOUT_S = 3600
+MANIFEST_NAME = "swebench-lite-50.json"
+
+
+def _workspace_pair(generator: AgenticGenerator, row: dict):
+    return generator._workspace(row)
+
+
+def run_agent(
+    cmd: list[str], env_over: dict[str, str], workspace: Path, prompt: str, timeout_s: int = AGENT_TIMEOUT_S
+) -> tuple[str, float]:
+    """Run one agent arm inside the workspace checkout; return (patch, duration_s).
+
+    Fail-loud: a non-zero agent exit or an empty diff raises — never scored as
+    a silent loss."""
+    started = time.monotonic()
+    env = dict(os.environ)
+    env.update(env_over)
+    result = subprocess.run(
+        cmd + ["-p", prompt],
+        cwd=workspace,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=timeout_s,
+    )
+    duration = time.monotonic() - started
+    if result.returncode != 0:
+        raise RuntimeError(f"agent {' '.join(cmd)} exited {result.returncode}: {result.stderr.strip()[-300:]}")
+    patch = _git_diff(workspace.parent / "pristine", workspace)
+    if not patch.strip():
+        raise RuntimeError(f"agent {' '.join(cmd)} produced no edits for prompt")
+    return patch, duration
+
+
+def generate_arm_patches(
+    arm: str,
+    subset: dict,
+    sources_dir: Path,
+    rows: dict[str, dict],
+    workdir: Path,
+    run_agent_fn=run_agent,
+) -> Path:
+    """Run one arm over every subset instance; write model-patches.jsonl.
+
+    Returns the patch file path. Failed instances are recorded with an empty
+    patch and an error field — the eval stage treats them as unresolved."""
+    from fusion_bench.swe_capability.runner import _issue_text
+
+    workdir = Path(workdir)
+    patches_dir = workdir / arm / "patches"
+    patches_dir.mkdir(parents=True, exist_ok=True)
+    patch_file = patches_dir / "model-patches.jsonl"
+    from fusion_eval.arms import arm_env
+
+    cmd, env_over = arm_env(arm)
+    generator = AgenticGenerator(model="headtohead", base_url="unused", workdir=workdir / arm / "workspaces")
+    out_lines = []
+    for inst in subset["instances"]:
+        instance_id = inst["instance_id"]
+        row = rows[instance_id]
+        record = {"instance_id": instance_id, "model": arm, "generator": f"headtohead:{arm}"}
+        try:
+            pristine, workspace = _workspace_pair(generator, row)
+            prompt = f"Repository: {row['org']}/{row['repo']}\nIssue:\n{_issue_text(row)}\n\nFix the bug with a minimal patch, then stop."
+            patch, duration = run_agent_fn(cmd, env_over, workspace, prompt)
+            record["patch"] = patch
+            record["duration_s"] = round(duration, 1)
+            logger.info("headtohead %s %s: patch ready (%.0fs)", arm, instance_id, duration)
+        except Exception as exc:  # noqa: BLE001 — one failed agent run must not kill the sweep
+            record["patch"] = ""
+            record["error"] = str(exc)[-400:]
+            logger.warning("headtohead %s %s: generation failed: %s", arm, instance_id, str(exc)[-200:])
+        out_lines.append(json.dumps(record, ensure_ascii=False))
+    patch_file.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+    return patch_file
+
+
+def evaluate_arm(subset_path: Path, patch_file: Path, sources_dir: Path, workdir: Path) -> dict[str, bool]:
+    """Evaluate one arm's patches through the unmodified upstream harness.
+    Returns instance_id -> resolved from the harness's own final report."""
+    from fusion_bench.swe_capability.runner import evaluate_patches
+
+    eval_dir = Path(workdir) / patch_file.parent.parent.name / "eval"
+    report = evaluate_patches(subset_path, sources_dir, patch_file, eval_dir, force_build=False)
+    resolved = set(report.get("resolved_ids") or [])
+    subset = json.loads(Path(subset_path).read_text(encoding="utf-8"))
+    return {inst["instance_id"]: inst["instance_id"] in resolved for inst in subset["instances"]}
+
+
+def build_report(
+    week: int,
+    arms: list[str],
+    subset: dict,
+    manifest_path: Path,
+    results: dict[str, dict],
+) -> dict:
+    """Aggregate per-arm eval results into the weekly gap report dict."""
+    per_task = []
+    for inst in subset["instances"]:
+        instance_id = inst["instance_id"]
+        entry = {"instance_id": instance_id}
+        for arm in arms:
+            entry[arm] = results[arm].get(instance_id, False)
+        entry["winner"] = _winner(entry, arms)
+        per_task.append(entry)
+    totals = {
+        arm: {
+            "resolved": sum(1 for t in per_task if t[arm]),
+            "total": len(per_task),
+            "win_rate": round(sum(1 for t in per_task if t.get("winner") == arm) / len(per_task), 4),
+        }
+        for arm in arms
+    }
+    return {
+        "week": week,
+        "generated_at": datetime.now(UTC).isoformat(),
+        "task_provenance": {
+            "source_dataset": SOURCE_DATASET,
+            "manifest": str(manifest_path),
+            "manifest_sha256": sha256_file(manifest_path),
+            "subset_id": subset.get("subset_id"),
+        },
+        "totals": totals,
+        "per_task": per_task,
+    }
+
+
+def _winner(entry: dict, arms: list[str]) -> str | None:
+    winners = [arm for arm in arms if entry.get(arm)]
+    if len(winners) == 1:
+        return winners[0]
+    return None

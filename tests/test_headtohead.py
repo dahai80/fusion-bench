@@ -1,0 +1,113 @@
+"""Tests for the weekly head-to-head harness (issue #91)."""
+
+import json
+
+import pytest
+
+from fusion_bench.headtohead import runner as hh
+
+
+@pytest.fixture
+def subset(tmp_path):
+    rows = {
+        "django__django-100": {
+            "org": "django",
+            "repo": "django",
+            "instance_id": "django__django-100",
+            "title": "t",
+            "body": "b",
+        },
+        "sympy__sympy-200": {
+            "org": "sympy",
+            "repo": "sympy",
+            "instance_id": "sympy__sympy-200",
+            "title": "t2",
+            "body": "b2",
+        },
+    }
+    subset = {
+        "subset_id": "swebench-lite-50",
+        "instances": [
+            {"instance_id": "django__django-100", "lang": "python", "repo": "django__django", "source_file": "x.jsonl"},
+            {"instance_id": "sympy__sympy-200", "lang": "python", "repo": "sympy__sympy", "source_file": "x.jsonl"},
+        ],
+    }
+    return subset, rows
+
+
+class TestRunAgent:
+    def test_collects_git_diff_from_agent_edits(self, tmp_path):
+        pristine = tmp_path / "pristine"
+        workspace = tmp_path / "workspace"
+        for d in (pristine, workspace):
+            d.mkdir()
+        (pristine / "f.txt").write_text("one\n")
+        (workspace / "f.txt").write_text("two\n")
+        patch, duration = hh.run_agent(["true"], {}, workspace, "prompt")
+        assert "-one" in patch and "+two" in patch
+        assert duration >= 0
+
+    def test_fail_loud_on_nonzero_exit(self, tmp_path):
+        workspace = tmp_path / "workspace"
+        workspace.mkdir()
+        with pytest.raises(RuntimeError, match="exited 1"):
+            hh.run_agent(["false"], {}, workspace, "prompt")
+
+    def test_fail_loud_on_empty_diff(self, tmp_path):
+        pristine = tmp_path / "pristine"
+        workspace = tmp_path / "workspace"
+        for d in (pristine, workspace):
+            d.mkdir()
+        (pristine / "f.txt").write_text("same\n")
+        (workspace / "f.txt").write_text("same\n")
+        with pytest.raises(RuntimeError, match="no edits"):
+            hh.run_agent(["true"], {}, workspace, "prompt")
+
+
+class TestGenerateArmPatches:
+    def test_writes_patch_records_and_survives_failures(self, tmp_path, subset, monkeypatch):
+        subset_dict, rows = subset
+        calls = []
+
+        def fake_run_agent(cmd, env_over, workspace, prompt, timeout_s=hh.AGENT_TIMEOUT_S):
+            calls.append(1)
+            if len(calls) == 1:
+                (workspace / "fix.py").write_text("fixed\n")
+                return "PATCHDATA", 1.5
+            raise RuntimeError("agent exploded")
+
+        def fake_ws(self, row):
+            base = tmp_path / row["instance_id"]
+            (base / "pristine").mkdir(parents=True, exist_ok=True)
+            ws = base / "workspace"
+            ws.mkdir(parents=True, exist_ok=True)
+            return base / "pristine", ws
+
+        monkeypatch.setattr(hh.AgenticGenerator, "_workspace", fake_ws)
+        patch_file = hh.generate_arm_patches("cc", subset_dict, tmp_path, rows, tmp_path, run_agent_fn=fake_run_agent)
+        lines = [json.loads(line) for line in patch_file.read_text().strip().splitlines()]
+        assert lines[0]["patch"] == "PATCHDATA"
+        assert lines[0]["duration_s"] == 1.5
+        assert lines[1]["patch"] == ""
+        assert "agent exploded" in lines[1]["error"]
+
+
+class TestBuildReport:
+    def test_totals_win_rate_and_provenance(self, tmp_path, subset):
+        subset_dict, _ = subset
+        manifest = tmp_path / "manifest.json"
+        manifest.write_text("{}")
+        results = {
+            "cc": {"django__django-100": True, "sympy__sympy-200": False},
+            "fc-glm": {"django__django-100": True, "sympy__sympy-200": True},
+        }
+        report = hh.build_report(49, ["cc", "fc-glm"], subset_dict, manifest, results)
+        assert report["week"] == 49
+        assert report["totals"]["cc"]["resolved"] == 1
+        assert report["totals"]["fc-glm"]["resolved"] == 2
+        # django tie -> no winner; sympy fc-glm sole resolver -> winner
+        assert report["totals"]["fc-glm"]["win_rate"] == 0.5
+        assert report["totals"]["cc"]["win_rate"] == 0.0
+        assert report["task_provenance"]["manifest_sha256"]
+        winners = [t["winner"] for t in report["per_task"]]
+        assert winners == [None, "fc-glm"]
