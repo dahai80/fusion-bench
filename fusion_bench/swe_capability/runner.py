@@ -30,11 +30,13 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
 from pathlib import Path
 
-import httpx
+from .agentic import _post_json
 
 logger = logging.getLogger(__name__)
 
@@ -203,25 +205,32 @@ def default_generate(prompt: str, model: str, base_url: str) -> str:
     }
     # Transient gateway errors (429/5xx breaker trips, 401 key rotation during
     # stress tests) clear on their own — retry with bounded exponential backoff
-    # + jitter, honoring Retry-After, instead of failing 100 episodes in a sweep.
-    response = None
+    # + jitter, honoring Retry-After, instead of failing 100 episodes in a
+    # sweep. urllib transport via _post_json (see agentic.py, #97): the local
+    # gateway answered httpx chat POSTs with deterministic 503s.
+    status = 0
+    body = b""
+    retry_after = None
     for attempt in range(5):
         try:
-            response = httpx.post(url, headers=headers, json=payload, timeout=GENERATION_TIMEOUT_S)
-        except httpx.TransportError:
+            status, body, retry_after = _post_json(url, headers, payload, GENERATION_TIMEOUT_S)
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError):
             if attempt >= 4:
                 raise
             time.sleep(_backoff_s(attempt))
             continue
-        if response.status_code in (429, 500, 502, 503, 504) and attempt < 4:
-            time.sleep(_backoff_s(attempt, response.headers.get("Retry-After")))
+        # 404 = gateway "model not in local model set" during a fusion-mlx
+        # restart — transient, retry like the other infrastructure blips (#97).
+        if status in (404, 429, 500, 502, 503, 504) and attempt < 4:
+            time.sleep(_backoff_s(attempt, retry_after))
             continue
-        if response.status_code == 401 and attempt < 4:
+        if status == 401 and attempt < 4:
             time.sleep(60.0 * (2**attempt) + random.uniform(0.0, 5.0))
             continue
         break
-    response.raise_for_status()
-    content = response.json()["choices"][0]["message"]["content"]
+    if status >= 400:
+        raise RuntimeError(f"chat failed with status {status}: {body[:200].decode('utf-8', errors='replace')}")
+    content = json.loads(body)["choices"][0]["message"]["content"]
     if not isinstance(content, str) or not content.strip():
         raise RuntimeError(f"model {model} returned an empty patch for the single-shot prompt")
     return _strip_fence(content)

@@ -931,36 +931,35 @@ class TestAuthRotationRetry:
     must ride it out with long backoff instead of failing every episode."""
 
     def test_agentic_chat_retries_401_then_succeeds(self, monkeypatch):
-        import httpx
-
         import fusion_bench.swe_capability.agentic as agentic
 
         monkeypatch.setattr(agentic.time, "sleep", lambda s: None)
         codes = [401, 401, 200]
         calls = []
 
-        def fake_post(url, headers=None, json=None, timeout=None):
+        def fake_post(url, headers=None, payload=None, timeout=None):
             calls.append(1)
             code = codes.pop(0)
             if code == 200:
-                return httpx.Response(
-                    200,
-                    json={
-                        "choices": [{"message": {"content": "ok"}}],
-                        "usage": {"prompt_tokens": 3, "completion_tokens": 4},
-                    },
-                    request=httpx.Request("POST", url),
+                return (
+                    code,
+                    json.dumps(
+                        {
+                            "choices": [{"message": {"content": "ok"}}],
+                            "usage": {"prompt_tokens": 3, "completion_tokens": 4},
+                        }
+                    ).encode(),
+                    None,
                 )
-            return httpx.Response(code, json={}, request=httpx.Request("POST", url))
+            return code, b"{}", None
 
-        monkeypatch.setattr(agentic.httpx, "post", fake_post)
+        monkeypatch.setattr(agentic, "_post_json", fake_post)
         content, tokens = agentic._chat("http://stub", "m", [{"role": "user", "content": "x"}])
         assert content == "ok"
         assert tokens == 7
         assert len(calls) == 3
 
     def test_agentic_chat_persistent_401_raises(self, monkeypatch):
-        import httpx
         import pytest
 
         import fusion_bench.swe_capability.agentic as agentic
@@ -968,36 +967,30 @@ class TestAuthRotationRetry:
         monkeypatch.setattr(agentic.time, "sleep", lambda s: None)
         calls = []
 
-        def fake_post(url, headers=None, json=None, timeout=None):
+        def fake_post(url, headers=None, payload=None, timeout=None):
             calls.append(1)
-            return httpx.Response(401, json={}, request=httpx.Request("POST", url))
+            return 401, b"{}", None
 
-        monkeypatch.setattr(agentic.httpx, "post", fake_post)
-        with pytest.raises(httpx.HTTPStatusError):
+        monkeypatch.setattr(agentic, "_post_json", fake_post)
+        with pytest.raises(RuntimeError, match="status 401"):
             agentic._chat("http://stub", "m", [{"role": "user", "content": "x"}])
         assert len(calls) == 4
 
     def test_single_shot_retries_401_then_succeeds(self, monkeypatch, tmp_path):
-        import httpx
-
         import fusion_bench.swe_capability.runner as runner
 
         monkeypatch.setattr(runner.time, "sleep", lambda s: None)
         codes = [401, 200]
         calls = []
 
-        def fake_post(url, headers=None, json=None, timeout=None):
+        def fake_post(url, headers=None, payload=None, timeout=None):
             calls.append(1)
             code = codes.pop(0)
             if code == 200:
-                return httpx.Response(
-                    200,
-                    json={"choices": [{"message": {"content": "diff --git a/f b/f\n"}}]},
-                    request=httpx.Request("POST", url),
-                )
-            return httpx.Response(code, json={}, request=httpx.Request("POST", url))
+                return code, json.dumps({"choices": [{"message": {"content": "diff --git a/f b/f\n"}}]}).encode(), None
+            return code, b"{}", None
 
-        monkeypatch.setattr(runner.httpx, "post", fake_post)
+        monkeypatch.setattr(runner, "_post_json", fake_post)
         patch = runner.default_generate("prompt", "m", "http://stub")
         assert patch.startswith("diff --git")
         assert len(calls) == 2
@@ -1005,22 +998,16 @@ class TestAuthRotationRetry:
 
 class TestGenerationResilience:
     def test_retry_after_header_honored(self, monkeypatch):
-        import httpx as _hx
-
         calls = {"n": 0}
         sleeps = []
 
-        def fake_post(url, headers=None, json=None, timeout=None):
+        def fake_post(url, headers=None, payload=None, timeout=None):
             calls["n"] += 1
             if calls["n"] == 1:
-                return _hx.Response(429, headers={"Retry-After": "37"}, request=_hx.Request("POST", url))
-            return _hx.Response(
-                200,
-                request=_hx.Request("POST", url),
-                json={"choices": [{"message": {"content": "diff --git a/f b/f\n"}}]},
-            )
+                return 429, b"{}", 37.0
+            return 200, json.dumps({"choices": [{"message": {"content": "diff --git a/f b/f\n"}}]}).encode(), None
 
-        monkeypatch.setattr(runner_module.httpx, "post", fake_post)
+        monkeypatch.setattr(runner_module, "_post_json", fake_post)
         monkeypatch.setattr(runner_module.time, "sleep", lambda s: sleeps.append(s))
         out = runner_module.default_generate("p", "m", "http://x/v1")
         assert calls["n"] == 2
@@ -1028,22 +1015,16 @@ class TestGenerationResilience:
         assert out.startswith("diff")
 
     def test_429_without_header_backs_off_exponentially(self, monkeypatch):
-        import httpx as _hx
-
         calls = {"n": 0}
         sleeps = []
 
-        def fake_post(url, headers=None, json=None, timeout=None):
+        def fake_post(url, headers=None, payload=None, timeout=None):
             calls["n"] += 1
             if calls["n"] <= 2:
-                return _hx.Response(429, request=_hx.Request("POST", url))
-            return _hx.Response(
-                200,
-                request=_hx.Request("POST", url),
-                json={"choices": [{"message": {"content": "diff --git a/f b/f\n"}}]},
-            )
+                return 429, b"{}", None
+            return 200, json.dumps({"choices": [{"message": {"content": "diff --git a/f b/f\n"}}]}).encode(), None
 
-        monkeypatch.setattr(runner_module.httpx, "post", fake_post)
+        monkeypatch.setattr(runner_module, "_post_json", fake_post)
         monkeypatch.setattr(runner_module.time, "sleep", lambda s: sleeps.append(s))
         monkeypatch.setattr(runner_module.random, "uniform", lambda a, b: 0.0)
         runner_module.default_generate("p", "m", "http://x/v1")
