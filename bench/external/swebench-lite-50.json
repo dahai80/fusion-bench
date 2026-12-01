@@ -1,0 +1,371 @@
+{
+  "subset_id": "swebench-lite-50",
+  "seed": 90,
+  "target_size": 50,
+  "source_dataset": "princeton-nlp/SWE-bench_Lite",
+  "source_mirror": "https://hf-mirror.com",
+  "sources": [
+    {
+      "lang": "python",
+      "file": "sources/swebench-lite/py__astropy_dataset.jsonl",
+      "sha256": "71a480bf52b50d99b472663a916192aa468f6149e2c9399aa6e1659ab96da31c"
+    },
+    {
+      "lang": "python",
+      "file": "sources/swebench-lite/py__django_dataset.jsonl",
+      "sha256": "cf2ffb4b4016a974deb40b73f5a36fd5f8f282d1c489ce903a5a2ff4a2c89d02"
+    },
+    {
+      "lang": "python",
+      "file": "sources/swebench-lite/py__flask_dataset.jsonl",
+      "sha256": "d4ebcf71bb452a807a68142a6b77326256e586e04a1095d68515f59b9e21228b"
+    },
+    {
+      "lang": "python",
+      "file": "sources/swebench-lite/py__matplotlib_dataset.jsonl",
+      "sha256": "eec045fe8d2e647925125fb61a106b21801580b931229a4d8c892d20f6cba14a"
+    },
+    {
+      "lang": "python",
+      "file": "sources/swebench-lite/py__pylint_dataset.jsonl",
+      "sha256": "4540c7a11c50d27eb4d49d7985c7f657852c1b1b90291960ef8f6dd0b62d61ee"
+    },
+    {
+      "lang": "python",
+      "file": "sources/swebench-lite/py__pytest_dataset.jsonl",
+      "sha256": "14100ffc80c9bbc6bd1b53af40a7f637f56ac3aa9d8ef1aafe88430075000605"
+    },
+    {
+      "lang": "python",
+      "file": "sources/swebench-lite/py__requests_dataset.jsonl",
+      "sha256": "bad68e190581318b4e23d2754b63e0ba8b39f55eacd1be11a42ba14dccb3de9f"
+    },
+    {
+      "lang": "python",
+      "file": "sources/swebench-lite/py__scikit-learn_dataset.jsonl",
+      "sha256": "9ea9460601a68dfe2425676e6582559a98a52fdba6b26c9c46081dd25597bb67"
+    },
+    {
+      "lang": "python",
+      "file": "sources/swebench-lite/py__seaborn_dataset.jsonl",
+      "sha256": "13a6102bd772f247382c98ce33b21a97939c9ea2b5f65b522586908fc5a13a57"
+    },
+    {
+      "lang": "python",
+      "file": "sources/swebench-lite/py__sphinx_dataset.jsonl",
+      "sha256": "f4b80de5859fa0277c9cfa6166782898cfbd0aa5afe35898fd517e059dc81131"
+    },
+    {
+      "lang": "python",
+      "file": "sources/swebench-lite/py__sympy_dataset.jsonl",
+      "sha256": "02228977d0365b05cda95e2775d70603130cf856b6787d7c4d0fe4d68d6ea459"
+    },
+    {
+      "lang": "python",
+      "file": "sources/swebench-lite/py__xarray_dataset.jsonl",
+      "sha256": "99ffec4eb436bc96363a775d2868206827bff864f6607fbe76b53dd8a8c9829e"
+    }
+  ],
+  "instances": [
+    {
+      "instance_id": "astropy__astropy-12907",
+      "lang": "python",
+      "repo": "astropy",
+      "source_file": "sources/swebench-lite/py__astropy_dataset.jsonl"
+    },
+    {
+      "instance_id": "astropy__astropy-12907",
+      "lang": "python",
+      "repo": "astropy",
+      "source_file": "sources/swebench-lite/py__astropy_dataset.jsonl"
+    },
+    {
+      "instance_id": "astropy__astropy-14365",
+      "lang": "python",
+      "repo": "astropy",
+      "source_file": "sources/swebench-lite/py__astropy_dataset.jsonl"
+    },
+    {
+      "instance_id": "astropy__astropy-14995",
+      "lang": "python",
+      "repo": "astropy",
+      "source_file": "sources/swebench-lite/py__astropy_dataset.jsonl"
+    },
+    {
+      "instance_id": "astropy__astropy-6938",
+      "lang": "python",
+      "repo": "astropy",
+      "source_file": "sources/swebench-lite/py__astropy_dataset.jsonl"
+    },
+    {
+      "instance_id": "astropy__astropy-7746",
+      "lang": "python",
+      "repo": "astropy",
+      "source_file": "sources/swebench-lite/py__astropy_dataset.jsonl"
+    },
+    {
+      "instance_id": "django__django-11001",
+      "lang": "python",
+      "repo": "django",
+      "source_file": "sources/swebench-lite/py__django_dataset.jsonl"
+    },
+    {
+      "instance_id": "django__django-11999",
+      "lang": "python",
+      "repo": "django",
+      "source_file": "sources/swebench-lite/py__django_dataset.jsonl"
+    },
+    {
+      "instance_id": "django__django-13028",
+      "lang": "python",
+      "repo": "django",
+      "source_file": "sources/swebench-lite/py__django_dataset.jsonl"
+    },
+    {
+      "instance_id": "django__django-14855",
+      "lang": "python",
+      "repo": "django",
+      "source_file": "sources/swebench-lite/py__django_dataset.jsonl"
+    },
+    {
+      "instance_id": "django__django-16873",
+      "lang": "python",
+      "repo": "django",
+      "source_file": "sources/swebench-lite/py__django_dataset.jsonl"
+    },
+    {
+      "instance_id": "matplotlib__matplotlib-23299",
+      "lang": "python",
+      "repo": "matplotlib",
+      "source_file": "sources/swebench-lite/py__matplotlib_dataset.jsonl"
+    },
+    {
+      "instance_id": "matplotlib__matplotlib-25079",
+      "lang": "python",
+      "repo": "matplotlib",
+      "source_file": "sources/swebench-lite/py__matplotlib_dataset.jsonl"
+    },
+    {
+      "instance_id": "matplotlib__matplotlib-25332",
+      "lang": "python",
+      "repo": "matplotlib",
+      "source_file": "sources/swebench-lite/py__matplotlib_dataset.jsonl"
+    },
+    {
+      "instance_id": "matplotlib__matplotlib-25498",
+      "lang": "python",
+      "repo": "matplotlib",
+      "source_file": "sources/swebench-lite/py__matplotlib_dataset.jsonl"
+    },
+    {
+      "instance_id": "mwaskom__seaborn-2848",
+      "lang": "python",
+      "repo": "seaborn",
+      "source_file": "sources/swebench-lite/py__seaborn_dataset.jsonl"
+    },
+    {
+      "instance_id": "mwaskom__seaborn-3010",
+      "lang": "python",
+      "repo": "seaborn",
+      "source_file": "sources/swebench-lite/py__seaborn_dataset.jsonl"
+    },
+    {
+      "instance_id": "mwaskom__seaborn-3190",
+      "lang": "python",
+      "repo": "seaborn",
+      "source_file": "sources/swebench-lite/py__seaborn_dataset.jsonl"
+    },
+    {
+      "instance_id": "mwaskom__seaborn-3407",
+      "lang": "python",
+      "repo": "seaborn",
+      "source_file": "sources/swebench-lite/py__seaborn_dataset.jsonl"
+    },
+    {
+      "instance_id": "pallets__flask-4045",
+      "lang": "python",
+      "repo": "flask",
+      "source_file": "sources/swebench-lite/py__flask_dataset.jsonl"
+    },
+    {
+      "instance_id": "pallets__flask-4992",
+      "lang": "python",
+      "repo": "flask",
+      "source_file": "sources/swebench-lite/py__flask_dataset.jsonl"
+    },
+    {
+      "instance_id": "pallets__flask-5063",
+      "lang": "python",
+      "repo": "flask",
+      "source_file": "sources/swebench-lite/py__flask_dataset.jsonl"
+    },
+    {
+      "instance_id": "psf__requests-1963",
+      "lang": "python",
+      "repo": "requests",
+      "source_file": "sources/swebench-lite/py__requests_dataset.jsonl"
+    },
+    {
+      "instance_id": "psf__requests-2148",
+      "lang": "python",
+      "repo": "requests",
+      "source_file": "sources/swebench-lite/py__requests_dataset.jsonl"
+    },
+    {
+      "instance_id": "psf__requests-2317",
+      "lang": "python",
+      "repo": "requests",
+      "source_file": "sources/swebench-lite/py__requests_dataset.jsonl"
+    },
+    {
+      "instance_id": "psf__requests-3362",
+      "lang": "python",
+      "repo": "requests",
+      "source_file": "sources/swebench-lite/py__requests_dataset.jsonl"
+    },
+    {
+      "instance_id": "pydata__xarray-3364",
+      "lang": "python",
+      "repo": "xarray",
+      "source_file": "sources/swebench-lite/py__xarray_dataset.jsonl"
+    },
+    {
+      "instance_id": "pydata__xarray-4248",
+      "lang": "python",
+      "repo": "xarray",
+      "source_file": "sources/swebench-lite/py__xarray_dataset.jsonl"
+    },
+    {
+      "instance_id": "pydata__xarray-4493",
+      "lang": "python",
+      "repo": "xarray",
+      "source_file": "sources/swebench-lite/py__xarray_dataset.jsonl"
+    },
+    {
+      "instance_id": "pydata__xarray-5131",
+      "lang": "python",
+      "repo": "xarray",
+      "source_file": "sources/swebench-lite/py__xarray_dataset.jsonl"
+    },
+    {
+      "instance_id": "pylint-dev__pylint-5859",
+      "lang": "python",
+      "repo": "pylint",
+      "source_file": "sources/swebench-lite/py__pylint_dataset.jsonl"
+    },
+    {
+      "instance_id": "pylint-dev__pylint-6506",
+      "lang": "python",
+      "repo": "pylint",
+      "source_file": "sources/swebench-lite/py__pylint_dataset.jsonl"
+    },
+    {
+      "instance_id": "pylint-dev__pylint-7080",
+      "lang": "python",
+      "repo": "pylint",
+      "source_file": "sources/swebench-lite/py__pylint_dataset.jsonl"
+    },
+    {
+      "instance_id": "pylint-dev__pylint-7993",
+      "lang": "python",
+      "repo": "pylint",
+      "source_file": "sources/swebench-lite/py__pylint_dataset.jsonl"
+    },
+    {
+      "instance_id": "pytest-dev__pytest-11143",
+      "lang": "python",
+      "repo": "pytest",
+      "source_file": "sources/swebench-lite/py__pytest_dataset.jsonl"
+    },
+    {
+      "instance_id": "pytest-dev__pytest-5103",
+      "lang": "python",
+      "repo": "pytest",
+      "source_file": "sources/swebench-lite/py__pytest_dataset.jsonl"
+    },
+    {
+      "instance_id": "pytest-dev__pytest-7168",
+      "lang": "python",
+      "repo": "pytest",
+      "source_file": "sources/swebench-lite/py__pytest_dataset.jsonl"
+    },
+    {
+      "instance_id": "pytest-dev__pytest-7432",
+      "lang": "python",
+      "repo": "pytest",
+      "source_file": "sources/swebench-lite/py__pytest_dataset.jsonl"
+    },
+    {
+      "instance_id": "scikit-learn__scikit-learn-10508",
+      "lang": "python",
+      "repo": "scikit-learn",
+      "source_file": "sources/swebench-lite/py__scikit-learn_dataset.jsonl"
+    },
+    {
+      "instance_id": "scikit-learn__scikit-learn-13142",
+      "lang": "python",
+      "repo": "scikit-learn",
+      "source_file": "sources/swebench-lite/py__scikit-learn_dataset.jsonl"
+    },
+    {
+      "instance_id": "scikit-learn__scikit-learn-14087",
+      "lang": "python",
+      "repo": "scikit-learn",
+      "source_file": "sources/swebench-lite/py__scikit-learn_dataset.jsonl"
+    },
+    {
+      "instance_id": "scikit-learn__scikit-learn-15535",
+      "lang": "python",
+      "repo": "scikit-learn",
+      "source_file": "sources/swebench-lite/py__scikit-learn_dataset.jsonl"
+    },
+    {
+      "instance_id": "sphinx-doc__sphinx-10325",
+      "lang": "python",
+      "repo": "sphinx",
+      "source_file": "sources/swebench-lite/py__sphinx_dataset.jsonl"
+    },
+    {
+      "instance_id": "sphinx-doc__sphinx-8627",
+      "lang": "python",
+      "repo": "sphinx",
+      "source_file": "sources/swebench-lite/py__sphinx_dataset.jsonl"
+    },
+    {
+      "instance_id": "sphinx-doc__sphinx-8713",
+      "lang": "python",
+      "repo": "sphinx",
+      "source_file": "sources/swebench-lite/py__sphinx_dataset.jsonl"
+    },
+    {
+      "instance_id": "sphinx-doc__sphinx-8721",
+      "lang": "python",
+      "repo": "sphinx",
+      "source_file": "sources/swebench-lite/py__sphinx_dataset.jsonl"
+    },
+    {
+      "instance_id": "sympy__sympy-13773",
+      "lang": "python",
+      "repo": "sympy",
+      "source_file": "sources/swebench-lite/py__sympy_dataset.jsonl"
+    },
+    {
+      "instance_id": "sympy__sympy-19487",
+      "lang": "python",
+      "repo": "sympy",
+      "source_file": "sources/swebench-lite/py__sympy_dataset.jsonl"
+    },
+    {
+      "instance_id": "sympy__sympy-20590",
+      "lang": "python",
+      "repo": "sympy",
+      "source_file": "sources/swebench-lite/py__sympy_dataset.jsonl"
+    },
+    {
+      "instance_id": "sympy__sympy-23117",
+      "lang": "python",
+      "repo": "sympy",
+      "source_file": "sources/swebench-lite/py__sympy_dataset.jsonl"
+    }
+  ]
+}

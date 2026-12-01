@@ -290,7 +290,10 @@ def main():
     s_subset.add_argument("--sources", required=True, help="Directory holding <lang>__<repo>_dataset.jsonl files")
     s_subset.add_argument("--out", required=True, help="Output subset-vN.json path")
     s_run = swe_sub.add_parser("run", help="Run docker episodes for a subset via the official harness (fail-loud)")
-    s_run.add_argument("--subset", required=True, help="Published subset json path")
+    s_run.add_argument("--subset", default="", help="Published subset json path (or use --suite)")
+    s_run.add_argument(
+        "--suite", default="", help="Registered external suite name (e.g. swebench-lite) — overrides --subset"
+    )
     s_run.add_argument("--model", required=True, help="Model name served at the fusion-mlx/gateway endpoint")
     s_run.add_argument("--out", required=True, help="Output episodes jsonl path")
     s_run.add_argument(
@@ -1174,12 +1177,26 @@ def cmd_swe_capability(args):
         print(f"SWE capability subset written to {args.out} ({len(doc['instances'])} instances)")
         return
     if command == "run":
+        subset_path = Path(args.subset)
+        sources_dir = Path(args.sources)
+        if getattr(args, "suite", ""):
+            from .external_bench.swebench import load_external_subset
+
+            subset_doc, ext_sources_dir = load_external_subset(args.suite)
+            import tempfile
+
+            tmp = Path(tempfile.mkdtemp(prefix=f"ext-suite-{args.suite}-"))
+            (tmp / "subset.json").write_text(_json.dumps(subset_doc, indent=2) + "\n", encoding="utf-8")
+            subset_path = tmp / "subset.json"
+            sources_dir = ext_sources_dir
+        if not (args.subset or getattr(args, "suite", "")):
+            raise SystemExit("swe-capability run needs --subset or --suite")
         rows = run_episodes(
-            Path(args.subset),
+            subset_path,
             args.model,
             Path(args.out),
             base_url=args.base_url,
-            sources_dir=Path(args.sources),
+            sources_dir=sources_dir,
             workdir=Path(args.workdir),
             generate_fn=(
                 (
