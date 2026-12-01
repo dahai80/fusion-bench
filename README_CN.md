@@ -25,7 +25,7 @@ source_of_truth:
 [![Python](https://img.shields.io/badge/Python-3.12+-3776AB.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-[![Tests](https://img.shields.io/badge/Tests-1056-success.svg)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-1067-success.svg)](tests/)
 
 [![Tests](https://img.shields.io/badge/Tests-1053-success.svg)](tests/)
 
