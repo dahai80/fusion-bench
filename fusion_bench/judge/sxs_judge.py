@@ -65,9 +65,51 @@ class SxSJudge(Judge):
         model_b_output: str,
         prompt: str,
     ) -> SxSVerdict:
-        rng = random.Random(self.config.seed)
+        first = await self._judge_order(model_a_output, model_b_output, prompt, self.config.seed)
+        if first is None:
+            # Transport/parse failure — neutral tie fallback (legacy behavior).
+            rng = random.Random(self.config.seed)
+            outputs = [("a", model_a_output), ("b", model_b_output)]
+            rng.shuffle(outputs)
+            position_map = {"slot1": outputs[0][0], "slot2": outputs[1][0]}
+            return SxSVerdict(winner="tie", position_map=position_map)
+        if not self.config.position_swap:
+            return first
+
+        # Position-swap consistency (arXiv 2610.12083): judge the pair in the
+        # reverse presentation order; disagreeing winners downgrade to tie.
+        second = await self._judge_order(model_a_output, model_b_output, prompt, self.config.seed + 1, reverse=True)
+        if second is None:
+            logger.warning("SxS judge swap pass failed; keeping single-order verdict")
+            return first
+        first.swap_winner = second.winner
+        if first.winner != "tie" and second.winner != first.winner:
+            logger.warning(
+                "SxS judge position swap disagreement: %s vs %s; downgraded to tie",
+                first.winner,
+                second.winner,
+            )
+            first.winner = "tie"
+            first.rationale = (first.rationale + " | position-swap disagreement: verdict downgraded to tie").strip(" |")
+        return first
+
+    async def _judge_order(
+        self,
+        model_a_output: str,
+        model_b_output: str,
+        prompt: str,
+        seed: int,
+        reverse: bool = False,
+    ) -> SxSVerdict | None:
+        # One presentation order: shuffle with the given seed, optionally flip
+        # the resulting slots (reverse presentation, labels stay true identity),
+        # call, remap to true identity. None marks a transport or parse failure
+        # (inconclusive).
+        rng = random.Random(seed)
         outputs = [("a", model_a_output), ("b", model_b_output)]
         rng.shuffle(outputs)
+        if reverse:
+            outputs.reverse()
         slot1_true, slot1_text = outputs[0]
         slot2_true, slot2_text = outputs[1]
         position_map = {"slot1": slot1_true, "slot2": slot2_true}
@@ -78,14 +120,14 @@ class SxSJudge(Judge):
             parsed = _extract_json(content)
             if not parsed:
                 logger.warning("SxS judge parse failure; neutral fallback. raw=%s", content[:200])
-                return SxSVerdict(winner="tie", position_map=position_map, raw_response=content)
+                return None
             return self._map_verdict(parsed, position_map)
         except (httpx.TimeoutException, httpx.HTTPError) as e:
-            logger.warning("SxS judge LLM call failed: %s; tie fallback", e)
-            return SxSVerdict(winner="tie", position_map=position_map)
+            logger.warning("SxS judge LLM call failed: %s", e)
+            return None
         except Exception as e:
-            logger.error("SxS judge unexpected error: %s; tie fallback", e)
-            return SxSVerdict(winner="tie", position_map=position_map)
+            logger.error("SxS judge unexpected error: %s", e)
+            return None
 
     def _build_prompt(self, user_prompt: str, slot1_text: str, slot2_text: str) -> str:
         criteria_lines = "\n".join(f"- {c}: {_CRITERION_LABELS.get(c, c)}" for c in self.config.criteria)

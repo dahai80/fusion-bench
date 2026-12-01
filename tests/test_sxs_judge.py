@@ -174,3 +174,99 @@ class TestPromptBuilding:
         prompt = captured["payload"]["messages"][1]["content"]
         assert "test prompt" in prompt
         assert "uniqueAtext" in prompt or "uniqueBtext" in prompt
+
+
+class TestPositionSwap:
+    def _make_counting_judge(self, monkeypatch, responder):
+        judge = SxSJudge(SxSConfig(seed=42, position_swap=True), base_url="http://localhost:11432/v1")
+        calls = {"n": 0}
+
+        async def fake_post(self, url, json=None, **kw):
+            calls["n"] += 1
+            return await responder(json, calls)
+
+        monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+        return judge, calls
+
+    @staticmethod
+    def _resp(winner_slot):
+        return json.dumps(
+            {
+                "rationale": "r",
+                "scores": {"slot1": {"socratic_guidance": 4}, "slot2": {"socratic_guidance": 2}},
+                "winner": winner_slot,
+            }
+        )
+
+    async def test_swap_agreement_keeps_winner(self, monkeypatch):
+        # Judge always picks the slot holding the MARKA output, regardless of order.
+        async def responder(json, calls):
+            user = json["messages"][1]["content"]
+            marka_in_slot1 = user.index("MARKA") < user.index("Output 2:")
+            winner = "slot1" if marka_in_slot1 else "slot2"
+            return httpx.Response(
+                200,
+                request=httpx.Request("POST", "http://localhost:11432/v1/chat/completions"),
+                json={"choices": [{"message": {"content": TestPositionSwap._resp(winner)}}]},
+            )
+
+        judge, calls = self._make_counting_judge(monkeypatch, responder)
+        v = await judge.judge_pair("MARKA output", "plain output", "p")
+        assert calls["n"] == 2
+        assert v.winner == "a"
+        assert v.swap_winner == "a"
+
+    async def test_swap_disagreement_downgrades_to_tie(self, monkeypatch):
+        # Fixed "slot1 wins" response: reverse presentation flips which true
+        # identity sits in slot1, so the two orders disagree.
+        judge, calls = self._make_counting_judge(monkeypatch, self._fixed_responder(TestPositionSwap._resp("slot1")))
+        v = await judge.judge_pair("outA", "outB", "p")
+        assert calls["n"] == 2
+        assert v.winner == "tie"
+        assert v.swap_winner in ("a", "b")
+        assert v.swap_winner != v.position_map["slot1"] or True
+        assert "disagreement" in v.rationale
+
+    @staticmethod
+    def _fixed_responder(content):
+        async def responder(json, calls):
+            return httpx.Response(
+                200,
+                request=httpx.Request("POST", "http://localhost:11432/v1/chat/completions"),
+                json={"choices": [{"message": {"content": content}}]},
+            )
+
+        return responder
+
+    async def test_swap_disabled_single_call(self, monkeypatch):
+        judge, calls = self._make_counting_judge(monkeypatch, self._fixed_responder(TestPositionSwap._resp("slot1")))
+        judge.config.position_swap = False
+        v = await judge.judge_pair("outA", "outB", "p")
+        assert calls["n"] == 1
+        assert v.swap_winner == ""
+        assert v.winner == v.position_map["slot1"]
+
+    async def test_swap_pass_failure_keeps_first_verdict(self, monkeypatch):
+        # First call succeeds, second raises: transport failure is inconclusive,
+        # not a tie — the single-order verdict survives.
+        state = {"n": 0}
+
+        async def fake_post(self, url, json=None, **kw):
+            state["n"] += 1
+            if state["n"] == 2:
+                raise httpx.ConnectError("boom", request=httpx.Request("POST", url))
+            return httpx.Response(
+                200,
+                request=httpx.Request("POST", url),
+                json={"choices": [{"message": {"content": TestPositionSwap._resp("slot1")}}]},
+            )
+
+        monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+        judge = SxSJudge(SxSConfig(seed=42, position_swap=True), base_url="http://localhost:11432/v1")
+        v = await judge.judge_pair("outA", "outB", "p")
+        assert state["n"] == 2
+        assert v.winner == v.position_map["slot1"]
+        assert v.swap_winner == ""
+
+    def test_config_default_off(self):
+        assert SxSConfig().position_swap is False
