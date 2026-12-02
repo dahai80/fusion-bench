@@ -546,8 +546,15 @@ def run_episodes(
     generator: str = "single-shot",
     revision_rounds: int = 0,
     resume: bool = False,
+    usage_ledger: Path | None = None,
 ) -> list[dict]:
-    """Generate patches (ours) then evaluate via the upstream harness; emit episode rows."""
+    """Generate patches (ours) then evaluate via the upstream harness; emit episode rows.
+
+    With usage_ledger set (the agentic generator's generation-usage.jsonl), every
+    episode row carries the measured per-instance token counts (tokens_in /
+    tokens_out, #78 R4 budget evidence). A missing record fails loud — rows are
+    never decorated with synthetic zeros.
+    """
     subset_path = Path(subset_path)
     subset = json.loads(subset_path.read_text(encoding="utf-8"))
     if sources_dir is None:
@@ -626,6 +633,26 @@ def run_episodes(
                 logger.warning("revision round produced no revised patches")
     resolved_ids = set(final_report.get("resolved_ids") or [])
     submitted_ids = set(final_report.get("submitted_ids") or [])
+    usage_by_id: dict[str, dict] = {}
+    if usage_ledger is not None:
+        for line in Path(usage_ledger).read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                rec = json.loads(line)
+                # Later records win — the ledger appends across resumed runs.
+                usage_by_id[rec["instance_id"]] = rec
+
+    def _attach_tokens(row: dict) -> None:
+        if usage_ledger is None:
+            return
+        rec = usage_by_id.get(row["instance_id"])
+        if rec is None:
+            raise RuntimeError(
+                f"instance {row['instance_id']} has no token usage record in {usage_ledger} — "
+                "episode rows must carry measured token counts (#78 R4); refusing to invent zeros"
+            )
+        row["tokens_in"] = rec["tokens_in"]
+        row["tokens_out"] = rec["tokens_out"]
+
     ran_at = datetime.now(UTC).isoformat()
     rows = []
     for inst in subset["instances"]:
@@ -646,6 +673,7 @@ def run_episodes(
                     "harness": HARNESS_REPO_URL,
                 }
             )
+            _attach_tokens(rows[-1])
             with open(out_path, "a", encoding="utf-8") as fh:
                 fh.write(json.dumps(rows[-1]) + "\n")
             continue
@@ -669,6 +697,7 @@ def run_episodes(
         if expected in revision_failed:
             row["revision_failed"] = True
         rows.append(row)
+        _attach_tokens(row)
         with open(out_path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(rows[-1]) + "\n")
     logger.info(
