@@ -23,7 +23,7 @@ source_of_truth:
 
 Run, benchmark, and auto-tune AI models on Apple Silicon — entirely local, no cloud, no data leaving your device.
 
-[![Tests](https://img.shields.io/badge/Tests-1089-success.svg)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-1094-success.svg)](tests/)
 [![Python](https://img.shields.io/badge/Python-3.12+-3776AB.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![CI](https://github.com/dahai80/fusion-bench/actions/workflows/ci.yml/badge.svg)](https://github.com/dahai80/fusion-bench/actions/workflows/ci.yml)
@@ -483,6 +483,10 @@ scripts/release.sh
 [Apache License 2.0](LICENSE)
 
 ## Changelog
+
+### v0.4.58 (2026-12-02)
+
+- **Feat #114 — derived property checks feeding the #83 feedback round (arXiv 2612.02313)**. `office-bench --derived-checks` (default off): beyond the structural validator, reopen the produced file and assert data-level properties computed from the task args (xlsx: required sheets carry non-empty cells; docx: required sections are substantive standalone paragraphs, not quoted echoes; pptx: required titles land on distinct slides) — failures flow into #83's bounded feedback round through the same verifier channel; the final row grade composes structural AND derived so rows stay consistent with what the verifier told the loop. `python-docx`/`python-pptx` added to test extras. 5 new tests. (Best-of-N execution mode landed separately, #117.)
 
 ### v0.4.57 (2026-12-02)
 

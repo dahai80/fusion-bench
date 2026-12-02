@@ -230,6 +230,11 @@ def main():
         help="Sample K independent episodes per task and score the best one (arXiv 2612.02313; 0 = off, #114)",
     )
     ob_parser.add_argument(
+        "--derived-checks",
+        action="store_true",
+        help="Derived property checks (issue #114): reopen-and-diff assertions computed from task args, failures feed the #83 bounded feedback round (default off)",
+    )
+    ob_parser.add_argument(
         "--skill-file",
         default="",
         help="Path to a SKILL.md to inject as the candidate arm (fusion-skills#15 A/B)",
@@ -1111,6 +1116,7 @@ async def cmd_office_bench(args):
         limit=getattr(args, "limit", 0),
         tool_hint_fails=getattr(args, "tool_hint_fails", 0),
         best_of_n=getattr(args, "best_of_n", 0),
+        derived_checks_enabled=bool(getattr(args, "derived_checks", False)),
     )
     arm = summary["arms"]["fusion-harness"]
     print(

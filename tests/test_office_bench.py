@@ -1433,3 +1433,70 @@ class TestAbGateLoadWarning:
 
         rng = engine_load_range([self._core_row(True)])
         assert rng["engine_rss_gb"] == {"min": None, "max": None}
+
+
+class TestDerivedChecks:
+    def test_derived_xlsx_empty_sheet_fails(self, tmp_path):
+        import openpyxl
+
+        from fusion_bench.office_bench.validators import derived_checks
+
+        p = tmp_path / "out.xlsx"
+        wb = openpyxl.Workbook()
+        wb.active.title = "Sales"  # structural pass: sheet exists, zero data
+        wb.save(p)
+        score, detail = derived_checks("office_xlsx", p, {"required_sheets": ["Sales"]})
+        assert score == 0.0 and "0 non-empty cells" in detail
+
+    def test_derived_xlsx_filled_sheet_passes(self, tmp_path):
+        import openpyxl
+
+        from fusion_bench.office_bench.validators import derived_checks
+
+        p = tmp_path / "out.xlsx"
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Sales"
+        ws.append(("item", "units"))
+        ws.append(("pen", 12))
+        wb.save(p)
+        score, detail = derived_checks("office_xlsx", p, {"required_sheets": ["Sales"]})
+        assert score == 1.0 and detail == "ok"
+
+    def test_derived_docx_quoted_echo_fails(self, tmp_path):
+        import docx
+
+        from fusion_bench.office_bench.validators import derived_checks
+
+        p = tmp_path / "out.docx"
+        d = docx.Document()
+        d.add_paragraph("Summary")  # bare echo of the probe, no content
+        d.save(p)
+        score, detail = derived_checks("office_docx", p, {"required_sections": ["Summary"]})
+        assert score == 0.0 and "standalone" in detail
+
+    def test_derived_docx_substantive_section_passes(self, tmp_path):
+        import docx
+
+        from fusion_bench.office_bench.validators import derived_checks
+
+        p = tmp_path / "out.docx"
+        d = docx.Document()
+        d.add_paragraph("Summary of the pilot phase results")
+        d.save(p)
+        score, _ = derived_checks("office_docx", p, {"required_sections": ["Summary"]})
+        assert score == 1.0
+
+    def test_derived_pptx_spread_check(self, tmp_path):
+        from pptx import Presentation
+
+        from fusion_bench.office_bench.validators import derived_checks
+
+        p = tmp_path / "out.pptx"
+        prs = Presentation()
+        slide = prs.slides.add_slide(prs.slide_layouts[5])
+        slide.shapes.title.text = "Q1 Roadmap"
+        prs.save(p)
+        args = {"required_titles": ["Q1 Roadmap", "Q2 Plan"]}
+        score, detail = derived_checks("office_pptx", p, args)
+        assert score == 0.0 and "Q2 Plan" in detail

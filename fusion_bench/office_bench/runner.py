@@ -13,6 +13,7 @@ import json
 import logging
 import subprocess
 import time
+import typing
 import uuid
 import zipfile
 from datetime import UTC, datetime
@@ -36,7 +37,7 @@ from .tasks import (
     OfficeTask,
 )
 from .tool_hints import ToolHintTracker
-from .validators import extract_text
+from .validators import derived_checks, extract_text
 
 logger = logging.getLogger(__name__)
 
@@ -221,6 +222,22 @@ def ensure_engine(mlx_url: str, babysit: bool = False) -> bool:
             logger.warning("babysit: start.sh missing at %s — no lifecycle binary available", MLXCTL)
     logger.warning("babysit exhausted restart attempts — engine stays unreachable")
     return False
+
+
+def derived_verifier(task: OfficeTask) -> typing.Callable[[Path], tuple[bool, str]]:
+    """Issue #114 (arXiv 2612.02313): structural grade ANDed with derived
+    property checks (reopen-and-diff assertions computed from task args).
+    Failures flow into #83's bounded feedback round through the same
+    verifier detail channel — no new loop, no new budget."""
+
+    def verifier(workspace: Path) -> tuple[bool, str]:
+        score, detail = task.grade(workspace)
+        d_score, d_detail = derived_checks(task.task_type, workspace / task.result_file, task.validator_args)
+        if score >= 1.0 and d_score < 1.0:
+            return False, f"derived checks failed: {d_detail}"
+        return score >= 1.0, detail
+
+    return verifier
 
 
 def to_harness_task(task: OfficeTask, verifier=None) -> HarnessTask:
@@ -461,6 +478,7 @@ async def run_office(
     limit: int = 0,
     tool_hint_fails: int = 0,
     best_of_n: int = 0,
+    derived_checks_enabled: bool = False,
 ) -> dict:
     # Candidate-skill injection (fusion-bench#71, fusion-skills#15): the
     # experiment arm, not a harness builtin — harness_injection_audit()
@@ -533,7 +551,8 @@ async def run_office(
             logger.info("tool-signature hints enabled: fire after %d consecutive family failures", tool_hint_fails)
         else:
             runner = FusionHarnessRunner(RetryingClient(client), max_steps=max_steps, system_prompt=system_prompt)
-        result = await runner.run(to_harness_task(task), workspace)
+        verifier_fn = derived_verifier(task) if derived_checks_enabled else None
+        result = await runner.run(to_harness_task(task, verifier_fn), workspace)
         # Engine can die mid-task (connection-refused flaps) and the retry
         # window is shorter than a fusion-mlx cold start — re-run the task
         # once after engine recovery instead of recording a dead cell. The
@@ -547,8 +566,15 @@ async def run_office(
             )
             engine_ok = ensure_engine(mlx_url, babysit=babysit)
             if engine_ok:
-                result = await runner.run(to_harness_task(task), workspace)
+                result = await runner.run(to_harness_task(task, verifier_fn), workspace)
         score, detail = task.grade(workspace)
+        if derived_checks_enabled and score >= 1.0:
+            # Keep the row's graded outcome consistent with what the verifier
+            # told the feedback loop: a structural pass with failing derived
+            # property checks is not a pass (issue #114).
+            d_score, d_detail = derived_checks(task.task_type, workspace / task.result_file, task.validator_args)
+            if d_score < 1.0:
+                score, detail = 0.0, f"derived checks failed: {d_detail}"
         # #61: zero tokens in AND out with no error means the model was never
         # consulted (per-task HTTP starved in the engine queue under
         # co-tenant saturation). Score the attempt as a harness-error, not a
