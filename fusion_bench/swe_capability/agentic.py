@@ -80,7 +80,7 @@ SYSTEM_PROMPT = (
 )
 
 
-def _chat(base_url: str, model: str, messages: list[dict]) -> tuple[str, int]:
+def _chat(base_url: str, model: str, messages: list[dict]) -> tuple[str, int, int]:
     headers = {}
     api_key = os.environ.get("FUSION_MLX_API_KEY", "").strip()
     if api_key:
@@ -122,8 +122,9 @@ def _chat(base_url: str, model: str, messages: list[dict]) -> tuple[str, int]:
         data = json.loads(body)
         content = data["choices"][0]["message"]["content"]
         usage = data.get("usage") or {}
-        tokens = int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
-        return content, tokens
+        tokens_in = int(usage.get("prompt_tokens") or 0)
+        tokens_out = int(usage.get("completion_tokens") or 0)
+        return content, tokens_in, tokens_out
     raise RuntimeError("chat retries exhausted")
 
 
@@ -335,6 +336,42 @@ class AgenticGenerator:
         raise RuntimeError(f"unknown agent action {kind!r}")
 
     def generate(self, prompt: str, row: dict) -> str:
+        """Public entry: run the tool loop and persist per-instance token usage
+        (input/output, gateway usage accounting) for budget evidence (#78 R4) —
+        recorded for both success and failure paths, never synthesized."""
+        usage = {
+            "instance_id": row["instance_id"],
+            "model": self.model,
+            "generator": "agentic",
+            "base_url": self.base_url,
+            "token_budget": self.token_budget,
+            "tokens_in": 0,
+            "tokens_out": 0,
+            "rounds_used": 0,
+            "apply_fixes": 0,
+            "status": "error",
+            "error": None,
+        }
+        try:
+            diff = self._generate(prompt, row, usage)
+            usage["status"] = "ok"
+            return diff
+        except BaseException as exc:
+            usage["error"] = str(exc)[:500]
+            raise
+        finally:
+            self._record_usage(usage)
+
+    def _record_usage(self, usage: dict) -> None:
+        path = self.workdir / "generation-usage.jsonl"
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(usage) + "\n")
+        except OSError:
+            logger.exception("failed to persist generation usage for %s", usage.get("instance_id"))
+
+    def _generate(self, prompt: str, row: dict, usage: dict) -> str:
         pristine, workspace = self._workspace(row)
         issue = prompt.split("Issue:\n", 1)[-1] if "Issue:\n" in prompt else prompt
         messages = [
@@ -347,12 +384,14 @@ class AgenticGenerator:
         exhausted = True
         prev_action_sig = None
         repeats = 0
-        tokens_used = 0
         edited = False
         edit_nudged = False
         for round_no in range(1, self.max_rounds + 1):
-            content, tokens = _chat(self.base_url, self.model, messages)
-            tokens_used += tokens
+            usage["rounds_used"] = round_no
+            content, tokens_in, tokens_out = _chat(self.base_url, self.model, messages)
+            usage["tokens_in"] += tokens_in
+            usage["tokens_out"] += tokens_out
+            tokens_used = usage["tokens_in"] + usage["tokens_out"]
             if tokens_used > self.token_budget:
                 raise RuntimeError(
                     f"generation token budget exceeded for {row['instance_id']}: {tokens_used} > {self.token_budget}"
@@ -440,6 +479,7 @@ class AgenticGenerator:
                     f"{apply_fixes} repair round(s): {err}"
                 )
             apply_fixes += 1
+            usage["apply_fixes"] = apply_fixes
             logger.warning(
                 "agent %s: patch fails git apply (repair round %d/%d): %s",
                 row["instance_id"],
@@ -450,8 +490,10 @@ class AgenticGenerator:
             messages.append({"role": "assistant", "content": content})
             messages.append({"role": "user", "content": APPLY_FIX_PROMPT.format(error=err)})
             for sub in range(APPLY_FIX_ROUNDS):
-                content, tokens = _chat(self.base_url, self.model, messages)
-                tokens_used += tokens
+                content, tokens_in, tokens_out = _chat(self.base_url, self.model, messages)
+                usage["tokens_in"] += tokens_in
+                usage["tokens_out"] += tokens_out
+                tokens_used = usage["tokens_in"] + usage["tokens_out"]
                 if tokens_used > self.token_budget:
                     raise RuntimeError(
                         f"generation token budget exceeded for {row['instance_id']}: "
@@ -479,6 +521,6 @@ class AgenticGenerator:
             row["instance_id"],
             len(diff),
             apply_fixes,
-            tokens_used,
+            usage["tokens_in"] + usage["tokens_out"],
         )
         return diff

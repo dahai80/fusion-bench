@@ -362,6 +362,11 @@ def main():
         help="Per-instance generation token cap (prompt+completion via gateway usage accounting, hard stop)",
     )
     s_run.add_argument(
+        "--gen-workdir",
+        default="/tmp/msw-gen",
+        help="Agentic generator workspace (per-instance token ledger generation-usage.jsonl lands here, #78 R4)",
+    )
+    s_run.add_argument(
         "--workdir",
         default="/tmp/msw-eval",
         help="Scratch dir for patches, harness config and reports (default /tmp/msw-eval)",
@@ -1313,6 +1318,7 @@ def cmd_swe_capability(args):
             sources_dir = ext_sources_dir
         if not (args.subset or getattr(args, "suite", "")):
             raise SystemExit("swe-capability run needs --subset or --suite")
+        gen_workdir = Path(args.gen_workdir)
         rows = run_episodes(
             subset_path,
             args.model,
@@ -1325,6 +1331,7 @@ def cmd_swe_capability(args):
                     lambda prompt, row: _AgenticGenerator(
                         args.model,
                         args.base_url or os.environ.get("FUSION_MLX_URL", "http://localhost:11432/v1"),
+                        workdir=gen_workdir,
                         token_budget=args.token_budget,
                     ).generate(prompt, row)
                 )
@@ -1334,6 +1341,7 @@ def cmd_swe_capability(args):
             generator=args.generator,
             revision_rounds=args.revision_rounds,
             resume=getattr(args, "resume", False),
+            usage_ledger=(gen_workdir / "generation-usage.jsonl") if args.generator == "agentic" else None,
         )
         print(f"SWE episodes written to {args.out} ({len(rows)} rows)")
         return

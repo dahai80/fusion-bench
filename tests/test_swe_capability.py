@@ -272,6 +272,58 @@ class TestRunner:
         )
         assert patch_row["number"] == 2371
 
+    def _ledger_subset(self, tmp_path):
+        src = tmp_path / "src"
+        src.mkdir(exist_ok=True)
+        (src / "go__a__b_dataset.jsonl").write_text(
+            json.dumps({"instance_id": "a__b-9", "title": "t", "body": "b"}) + "\n"
+        )
+        subset = {
+            "instances": [{"instance_id": "a__b-9", "lang": "go", "repo": "b"}],
+            "sources": [{"file": "go__a__b_dataset.jsonl"}],
+        }
+        subset_path = tmp_path / "subset.json"
+        subset_path.write_text(json.dumps(subset))
+        return subset_path, src
+
+    def test_usage_ledger_attaches_token_counts(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(runner_module, "require_docker", lambda: "stub")
+        monkeypatch.setattr(runner_module, "_preclone_repos", lambda repos_dir, subset: [])
+        harness = self._stub_harness(tmp_path, resolved_numbers={9})
+        subset_path, src = self._ledger_subset(tmp_path)
+        ledger = tmp_path / "generation-usage.jsonl"
+        ledger.write_text(json.dumps({"instance_id": "a__b-9", "tokens_in": 120, "tokens_out": 30}) + "\n")
+        rows = run_episodes(
+            subset_path,
+            "m",
+            tmp_path / "out.jsonl",
+            sources_dir=src,
+            workdir=tmp_path / "wd",
+            harness_dir=harness,
+            generate_fn=lambda p, row: "diff",
+            usage_ledger=ledger,
+        )
+        assert rows[0]["tokens_in"] == 120 and rows[0]["tokens_out"] == 30
+
+    def test_usage_ledger_missing_record_fails_loud(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(runner_module, "require_docker", lambda: "stub")
+        monkeypatch.setattr(runner_module, "_preclone_repos", lambda repos_dir, subset: [])
+        harness = self._stub_harness(tmp_path, resolved_numbers={9})
+        subset_path, src = self._ledger_subset(tmp_path)
+        ledger = tmp_path / "generation-usage.jsonl"
+        ledger.write_text(json.dumps({"instance_id": "other__c-1", "tokens_in": 1, "tokens_out": 1}) + "\n")
+        with pytest.raises(RuntimeError, match="no token usage record"):
+            run_episodes(
+                subset_path,
+                "m",
+                tmp_path / "out.jsonl",
+                sources_dir=src,
+                workdir=tmp_path / "wd",
+                harness_dir=harness,
+                generate_fn=lambda p, row: "diff",
+                usage_ledger=ledger,
+            )
+
     def test_unsubmitted_instance_fails_loud(self, tmp_path, monkeypatch):
         monkeypatch.setattr(runner_module, "require_docker", lambda: "stub")
         monkeypatch.setattr(runner_module, "_preclone_repos", lambda repos_dir, subset: [])
@@ -641,7 +693,7 @@ class TestAgenticGenerator:
             # workspace copy was actually populated from the tarball.
             if len(calls) == 2:
                 assert "def add" in calls[-1][-1]["content"], "read_file saw empty workspace"
-            return replies[len(calls) - 1], 100
+            return replies[len(calls) - 1], 60, 40
 
         monkeypatch.setattr(agentic, "_chat", fake_chat)
         gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws")
@@ -709,7 +761,7 @@ class TestAgenticGenerator:
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
 
-        monkeypatch.setattr(agentic, "_chat", lambda *a, **k: ('{"action": "finish"}', 100))
+        monkeypatch.setattr(agentic, "_chat", lambda *a, **k: ('{"action": "finish"}', 60, 40))
         gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws")
         with pytest.raises(RuntimeError, match="no file edits"):
             gen.generate("Issue:\nfix", row)
@@ -741,7 +793,7 @@ class TestAgenticGenerator:
 
         def fake_chat(base_url, model, messages):
             calls.append(messages)
-            return replies[len(calls) - 1], 100
+            return replies[len(calls) - 1], 60, 40
 
         monkeypatch.setattr(agentic, "_chat", fake_chat)
         gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws")
@@ -771,7 +823,7 @@ class TestAgenticGenerator:
 
         def fake_chat(base_url, model, messages):
             calls.append(1)
-            return '{"action": "finish"}', 100
+            return '{"action": "finish"}', 60, 40
 
         monkeypatch.setattr(agentic, "_chat", fake_chat)
         gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws", max_rounds=1)
@@ -798,7 +850,7 @@ class TestAgenticGenerator:
         monkeypatch.setattr(
             agentic,
             "_chat",
-            lambda *a, **k: ('{"action": "write_file", "path": "f.txt", "content": "y\\n"}', 100),
+            lambda *a, **k: ('{"action": "write_file", "path": "f.txt", "content": "y\\n"}', 60, 40),
         )
         gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws", max_rounds=2)
         patch = gen.generate("Issue:\nfix", row)
@@ -856,12 +908,12 @@ class TestAgenticGenerator:
         def fake_chat(base_url, model, messages):
             calls.append(messages)
             if len(calls) == 1:
-                return '{"action": "write_file", "path": "f.txt", "content": "y\\n"}', 100
+                return '{"action": "write_file", "path": "f.txt", "content": "y\\n"}', 60, 40
             if len(calls) == 2:
-                return '{"action": "finish"}', 100
+                return '{"action": "finish"}', 60, 40
             # Repair round: last message must carry the git apply error.
             assert "error: corrupt patch at line 3" in calls[-1][-1]["content"]
-            return '{"action": "finish"}', 100
+            return '{"action": "finish"}', 60, 40
 
         monkeypatch.setattr(agentic, "_chat", fake_chat)
         gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws")
@@ -878,7 +930,7 @@ class TestAgenticGenerator:
         monkeypatch.setattr(
             agentic,
             "_chat",
-            lambda *a, **k: ('{"action": "write_file", "path": "f.txt", "content": "y\\n"}', 100),
+            lambda *a, **k: ('{"action": "write_file", "path": "f.txt", "content": "y\\n"}', 60, 40),
         )
         gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws")
         with pytest.raises(RuntimeError, match="still fails git apply"):
@@ -908,7 +960,7 @@ class TestTokenBudget:
         monkeypatch.setattr(
             agentic,
             "_chat",
-            lambda *a, **k: ('{"action": "write_file", "path": "f.txt", "content": "y\\n"}', 600),
+            lambda *a, **k: ('{"action": "write_file", "path": "f.txt", "content": "y\\n"}', 600, 0),
         )
         gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws", token_budget=1000)
         with pytest.raises(RuntimeError, match="token budget exceeded.*1200 > 1000"):
@@ -920,7 +972,7 @@ class TestTokenBudget:
         self._tarball_repo(tmp_path)
         row = {"instance_id": "x__y-1", "org": "x", "repo": "y", "base": "abc123"}
         replies = ['{"action": "write_file", "path": "f.txt", "content": "y\\n"}', '{"action": "finish"}']
-        monkeypatch.setattr(agentic, "_chat", lambda *a, **k: (replies.pop(0), 400))
+        monkeypatch.setattr(agentic, "_chat", lambda *a, **k: (replies.pop(0), 400, 0))
         gen = agentic.AgenticGenerator("m", "http://stub", workdir=tmp_path / "ws", token_budget=1000)
         patch = gen.generate("Issue:\nfix", row)
         assert "+y" in patch
@@ -954,9 +1006,9 @@ class TestAuthRotationRetry:
             return code, b"{}", None
 
         monkeypatch.setattr(agentic, "_post_json", fake_post)
-        content, tokens = agentic._chat("http://stub", "m", [{"role": "user", "content": "x"}])
+        content, tokens_in, tokens_out = agentic._chat("http://stub", "m", [{"role": "user", "content": "x"}])
         assert content == "ok"
-        assert tokens == 7
+        assert (tokens_in, tokens_out) == (3, 4)
         assert len(calls) == 3
 
     def test_agentic_chat_persistent_401_raises(self, monkeypatch):
