@@ -22,13 +22,9 @@ source_of_truth:
 
 在 Apple Silicon 上本地运行、评测和自动调优 AI 模型——完全离线，数据不出设备。
 
+[![Tests](https://img.shields.io/badge/Tests-1060-success.svg)](tests/)
 [![Python](https://img.shields.io/badge/Python-3.12+-3776AB.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-
-[![Tests](https://img.shields.io/badge/Tests-1067-success.svg)](tests/)
-
-[![Tests](https://img.shields.io/badge/Tests-1053-success.svg)](tests/)
-
 
 [English](README.md) · [快速开始](#快速开始) · [CLI 参考](#cli-参考) · [架构](#架构) · [文档](docs/)
 

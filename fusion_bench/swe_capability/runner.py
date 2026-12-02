@@ -20,11 +20,9 @@ instances that actually completed an episode.
 
 from __future__ import annotations
 
-import importlib.metadata
 import json
 import logging
 import os
-import random
 import re
 import shutil
 import subprocess
@@ -41,55 +39,6 @@ logger = logging.getLogger(__name__)
 HARNESS_REPO_ENV = "FUSION_MSW_HARNESS"
 HARNESS_REPO_URL = "https://github.com/multi-swe-bench/multi-swe-bench"
 GENERATION_TIMEOUT_S = 600.0
-
-
-HARNESS_IMPORT_PROBE = (
-    "import multi_swe_bench; "
-    "from multi_swe_bench.harness.repos.python import *; "
-    "print(multi_swe_bench.__file__); "
-    "print(getattr(multi_swe_bench, '__version__', ''))"
-)
-
-
-def preflight_harness_import(repo: Path) -> None:
-    """Issue #103: with cwd=repo the harness checkout itself is the imported
-    tree — a stale or incomplete checkout (e.g. Qiskit/ without qiskit/)
-    shadows the installed package and only explodes mid-eval, costing a full
-    generation stage. Self-import it up front and fail loud with remediation."""
-    repo = Path(repo)
-    try:
-        result = subprocess.run(
-            [sys.executable, "-c", HARNESS_IMPORT_PROBE],
-            cwd=repo,
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-    except subprocess.TimeoutExpired as e:
-        raise RuntimeError(f"harness self-import preflight timed out at {repo}") from e
-    if result.returncode != 0:
-        raise RuntimeError(
-            f"harness tree at {repo} failed self-import preflight — a stale/incomplete checkout shadows the "
-            f"installed package: {result.stderr.strip()[-400:]} "
-            f"Remediation: point {HARNESS_REPO_ENV} at a complete harness tree."
-        )
-    lines = [ln for ln in result.stdout.strip().splitlines() if ln]
-    imported_from = lines[0] if lines else ""
-    checkout_version = lines[1] if len(lines) > 1 else ""
-    if imported_from and str(repo.resolve()) in imported_from:
-        logger.warning("harness package imported from the checkout itself: %s", imported_from)
-    if checkout_version:
-        try:
-            installed_version = importlib.metadata.version("multi-swe-bench")
-        except importlib.metadata.PackageNotFoundError:
-            installed_version = ""
-        if installed_version and installed_version != checkout_version:
-            raise RuntimeError(
-                f"harness version drift: checkout at {repo} reports {checkout_version}, "
-                f"installed dist reports {installed_version}. Align them (pip install -e the checkout) "
-                f"or update {HARNESS_REPO_ENV}."
-            )
-    logger.info("harness self-import preflight passed: %s", repo)
 
 
 def harness_repo() -> Path:
@@ -177,17 +126,6 @@ _SINGLE_SHOT_PROMPT = (
 )
 
 
-def _backoff_s(attempt: int, retry_after: str | None = None) -> float:
-    """Exponential backoff with jitter; honors Retry-After when the gateway
-    sends one (bounded to 10 minutes so a hostile header cannot stall a run)."""
-    if retry_after:
-        try:
-            return min(float(retry_after), 600.0)
-        except ValueError:
-            pass
-    return 10.0 * (2**attempt) + random.uniform(0.0, 5.0)
-
-
 def default_generate(prompt: str, model: str, base_url: str) -> str:
     """Single-shot generation over an OpenAI-compatible endpoint (gateway :11432).
     Auth via FUSION_MLX_API_KEY when the endpoint requires it."""
@@ -202,22 +140,22 @@ def default_generate(prompt: str, model: str, base_url: str) -> str:
         "temperature": 0.0,
     }
     # Transient gateway errors (429/5xx breaker trips, 401 key rotation during
-    # stress tests) clear on their own — retry with bounded exponential backoff
-    # + jitter, honoring Retry-After, instead of failing 100 episodes in a sweep.
+    # stress tests) clear on their own — retry with backoff instead of
+    # failing 100 episodes in one sweep.
     response = None
-    for attempt in range(5):
+    for attempt in range(4):
         try:
             response = httpx.post(url, headers=headers, json=payload, timeout=GENERATION_TIMEOUT_S)
         except httpx.TransportError:
-            if attempt >= 4:
+            if attempt >= 3:
                 raise
-            time.sleep(_backoff_s(attempt))
+            time.sleep(10.0 * (2**attempt))
             continue
-        if response.status_code in (429, 500, 502, 503, 504) and attempt < 4:
-            time.sleep(_backoff_s(attempt, response.headers.get("Retry-After")))
+        if response.status_code in (429, 500, 502, 503, 504) and attempt < 3:
+            time.sleep(10.0 * (2**attempt))
             continue
-        if response.status_code == 401 and attempt < 4:
-            time.sleep(60.0 * (2**attempt) + random.uniform(0.0, 5.0))
+        if response.status_code == 401 and attempt < 3:
+            time.sleep(60.0 * (2**attempt))
             continue
         break
     response.raise_for_status()
@@ -358,7 +296,6 @@ def evaluate_patches(
 ) -> dict:
     """Stage 2 — run the upstream docker harness over the patch files, return final_report.json."""
     repo = harness_dir if harness_dir is not None else harness_repo()
-    preflight_harness_import(repo)
     require_docker()
     subset = json.loads(Path(subset_path).read_text(encoding="utf-8"))
     dataset_files = [str((Path(sources_dir) / src["file"]).resolve()) for src in subset["sources"]]
@@ -514,25 +451,11 @@ def run_episodes(
             "sources_dir is required — the pinned dataset JSONLs feed both generation and the upstream harness"
         )
     sources_dir = Path(sources_dir)
-    # Issue #103: a broken harness checkout otherwise costs a full generation
-    # stage before the eval subprocess dies on a shadowed import.
-    preflight_harness_import(harness_repo() if harness_dir is None else harness_dir)
     workdir = Path(workdir) if workdir is not None else Path("/tmp/msw-eval")
     patch_files = workdir / "patches" / "model-patches.jsonl"
     patches, failed_ids = generate_patches(
         subset_path, sources_dir, patch_files, model, base_url=base_url, generate_fn=generate_fn
     )
-    # Issue #104 circuit breaker: a gateway outage / rate-limit window
-    # mass-fails generation; feeding the harness a mostly-empty patch set
-    # produces confusing downstream decode errors that mask the root cause.
-    # >30% generation failures abort the run pre-harness with the real cause.
-    total = len(subset["instances"])
-    if patches and len(failed_ids) / max(total, 1) > 0.3:
-        raise RuntimeError(
-            f"generation circuit-breaker: {len(failed_ids)}/{total} episodes failed generation "
-            "(gateway rate limit / outage window?) — aborting before the harness stage. "
-            f"Failed instances: {failed_ids[:5]}{'...' if len(failed_ids) > 5 else ''}"
-        )
     if patches:
         final_report = evaluate_patches(
             subset_path, sources_dir, patch_files, workdir / "eval", harness_dir=harness_dir
