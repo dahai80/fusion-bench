@@ -224,6 +224,12 @@ def main():
         help="Repeats per core task, majority/mean aggregated; enables the #75 noise protocol (default 1)",
     )
     ob_parser.add_argument(
+        "--best-of-n",
+        type=int,
+        default=0,
+        help="Sample K independent episodes per task and score the best one (arXiv 2612.02313; 0 = off, #114)",
+    )
+    ob_parser.add_argument(
         "--skill-file",
         default="",
         help="Path to a SKILL.md to inject as the candidate arm (fusion-skills#15 A/B)",
@@ -1099,6 +1105,7 @@ async def cmd_office_bench(args):
         only_type=getattr(args, "only_type", ""),
         limit=getattr(args, "limit", 0),
         tool_hint_fails=getattr(args, "tool_hint_fails", 0),
+        best_of_n=getattr(args, "best_of_n", 0),
     )
     arm = summary["arms"]["fusion-harness"]
     print(

@@ -244,6 +244,21 @@ def build_summary(results: list[dict], run_id: str, created_at: str) -> dict:
         bucket["passed"] += 1 if row["passed"] else 0
     for stats in contracts.values():
         stats["rate"] = round(stats["passed"] / stats["total"], 4) if stats["total"] else 0.0
+    # #114 best-of-N aggregate: how many tasks the best-episode selection
+    # carries vs the majority rule, so the two scoring modes stay comparable.
+    bon_rows = [row for row in core if row.get("best_of_n")]
+    best_of_n_stats = None
+    if bon_rows:
+        best_of_n_stats = {
+            "episodes": bon_rows[0]["best_of_n"],
+            "tasks": len(bon_rows),
+            "passed_majority": sum(
+                1
+                for row in bon_rows
+                if row.get("repeat_passes") and sum(row["repeat_passes"]) * 2 > len(row["repeat_passes"])
+            ),
+            "passed_best": sum(1 for row in bon_rows if row.get("passed_best")),
+        }
     return {
         "run_id": run_id,
         "created_at": created_at,
@@ -262,6 +277,7 @@ def build_summary(results: list[dict], run_id: str, created_at: str) -> dict:
                     "families": families,
                 },
                 "contracts": contracts,
+                "best_of_n": best_of_n_stats,
             }
         },
     }
@@ -402,6 +418,7 @@ async def run_office(
     only_type: str = "",
     limit: int = 0,
     tool_hint_fails: int = 0,
+    best_of_n: int = 0,
 ) -> dict:
     # Candidate-skill injection (fusion-bench#71, fusion-skills#15): the
     # experiment arm, not a harness builtin — harness_injection_audit()
@@ -533,9 +550,32 @@ async def run_office(
             "model": model,
         }
 
+    # #114 best-of-N: sample K independent episodes per task and score the
+    # BEST one (arXiv 2612.02313: on hard tasks parallel sampling beats every
+    # iterative-feedback form at equal budget). Episodes stay independent —
+    # this is execution-time selection, not a change to the #75 repeat
+    # scoring; summary reports both the best-selected arm and the raw
+    # majority for comparability. Default 0 = off (single episode).
+    bon = max(0, int(best_of_n))
+    episodes = max(repeat, bon)
+    if bon:
+        logger.info("best-of-n: %d independent episodes per task (repeat machinery reused)", bon)
+
     for idx, task in enumerate(core_tasks, start=1):
-        rows = [await _run_core_once(task, r) for r in range(repeat)]
-        results.append(_aggregate_repeats(rows))
+        rows = [await _run_core_once(task, r) for r in range(episodes)]
+        agg = _aggregate_repeats(rows)
+        if bon:
+            valid = [r for r in rows if not r["harness_error"]] or rows
+            best = max(valid, key=lambda r: r["score"])
+            agg["best_of_n"] = bon
+            agg["passed_best"] = best["passed"]
+            agg["score_best"] = best["score"]
+            agg["verify_detail_best"] = best["verify_detail"]
+            if best["passed"] and not agg["passed"]:
+                agg["passed"] = True
+                agg["score"] = best["score"]
+                agg["verify_detail"] = f"best-of-{len(valid)}: {best['verify_detail']}"
+        results.append(agg)
         logger.info(
             "office task %d/%d %s passed=%s detail=%s",
             idx,

@@ -1256,3 +1256,72 @@ def test_select_core_tasks_comma_slice():
     assert {t.task_id for t in runner._select_core_tasks("documents")} == {
         tid for tid in all_ids if tid.startswith("docx")
     }
+
+
+class TestBestOfN:
+    """#114: K independent episodes per task, best episode selected."""
+
+    @staticmethod
+    def _patch_flaky_runner(monkeypatch, outcomes: list[bool]):
+        # Grade call sequence decides pass/fail: task.grade(workspace) is the
+        # score source in _run_core_once, one call per episode.
+        from fusion_bench.office_bench import runner
+
+        state = {"call": 0}
+
+        class FakeResult:
+            error = None
+            llm_calls = 1
+            wall_s = 1.0
+            actions: list = []
+            steps = 1
+            tokens_in = 100
+            tokens_out = 10
+
+        class FakeFusionHarnessRunner:
+            def __init__(self, *a, **kw):
+                pass
+
+            async def run(self, task, workspace):
+                return FakeResult()
+
+        def fake_grade(self, workspace):
+            idx = min(state["call"], len(outcomes) - 1)
+            state["call"] += 1
+            if outcomes[idx]:
+                return 1.0, "ok"
+            return 0.0, "fail"
+
+        monkeypatch.setattr(runner, "ModelClient", lambda **kw: object())
+        monkeypatch.setattr(runner, "RetryingClient", lambda *a, **kw: object())
+        monkeypatch.setattr(runner, "FusionHarnessRunner", FakeFusionHarnessRunner)
+        monkeypatch.setattr(runner, "ensure_engine", lambda url, babysit=False: True)
+        monkeypatch.setattr(runner.OfficeTask, "materialize", lambda self, ws: None)
+        monkeypatch.setattr(runner.OfficeTask, "grade", fake_grade)
+
+    @pytest.mark.asyncio
+    async def test_best_of_n_selects_best_episode(self, tmp_path, monkeypatch):
+        from fusion_bench.office_bench import runner
+
+        # task 1 fails all 3 episodes, task 2 passes only episode 3
+        self._patch_flaky_runner(monkeypatch, outcomes=[False, False, False, False, False, True])
+        summary = await runner.run_office("http://engine/v1", "m", tmp_path, limit=2, best_of_n=3)
+        rows = json.loads((tmp_path / "results.json").read_text())
+        core = [r for r in rows if not r.get("negative_probe")]
+        assert len(core) == 2
+        assert all(r["best_of_n"] == 3 for r in core)
+        assert [r["passed"] for r in core] == [False, True]
+        assert core[1]["passed_best"] is True
+        stats = summary["arms"]["fusion-harness"]["best_of_n"]
+        assert stats == {"episodes": 3, "tasks": 2, "passed_majority": 0, "passed_best": 1}
+
+    @pytest.mark.asyncio
+    async def test_best_of_n_off_keeps_default_behavior(self, tmp_path, monkeypatch):
+        from fusion_bench.office_bench import runner
+
+        self._patch_flaky_runner(monkeypatch, outcomes=[False, False, False, False, False, True])
+        summary = await runner.run_office("http://engine/v1", "m", tmp_path, limit=2)
+        rows = json.loads((tmp_path / "results.json").read_text())
+        core = [r for r in rows if not r.get("negative_probe")]
+        assert all("best_of_n" not in r for r in core)
+        assert summary["arms"]["fusion-harness"]["best_of_n"] is None
