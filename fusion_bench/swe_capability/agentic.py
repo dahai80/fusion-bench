@@ -25,9 +25,33 @@ import time
 import urllib.request
 from pathlib import Path
 
-import httpx
-
 logger = logging.getLogger(__name__)
+
+
+def _post_json(url: str, headers: dict, payload: dict, timeout: float) -> tuple[int, bytes, float | None]:
+    # POST via urllib, not httpx: the local gateway (11432) answers httpx chat
+    # POSTs with 503 "Local backend not available" while byte-equivalent
+    # urllib/curl requests succeed (gateway issue, repro in #95). HTTPError is
+    # normalized to (status, body, retry_after); transport errors propagate to
+    # the caller's retry ladder.
+    data = json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(
+        url, data=data, headers={**headers, "Content-Type": "application/json"}, method="POST"
+    )
+
+    def _retry_after(resp_headers) -> float | None:
+        raw = (resp_headers or {}).get("Retry-After")
+        try:
+            return float(raw) if raw is not None else None
+        except (TypeError, ValueError):
+            return None
+
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.status, response.read(), _retry_after(response.headers)
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read(), _retry_after(exc.headers)
+
 
 MAX_ROUNDS = 16
 MAX_FILE_LINES = 400
@@ -67,31 +91,35 @@ def _chat(base_url: str, model: str, messages: list[dict]) -> tuple[str, int]:
     # gets a longer ladder: the same key goes back to working after a while.
     for attempt in range(4):
         try:
-            response = httpx.post(
+            status, body, _retry_after = _post_json(
                 f"{base_url.rstrip('/')}/chat/completions",
-                headers=headers,
-                json={"model": model, "messages": messages, "temperature": 0.0, "max_tokens": 8192},
-                timeout=900.0,
+                headers,
+                {"model": model, "messages": messages, "temperature": 0.0, "max_tokens": 8192},
+                900.0,
             )
-        except httpx.TransportError as exc:
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
             if attempt >= 3:
                 raise
             delay = 10.0 * (2**attempt)
             logger.warning("chat attempt %d transport error (%s) — retrying in %.0fs", attempt + 1, exc, delay)
             time.sleep(delay)
             continue
-        if response.status_code in (429, 500, 502, 503, 504) and attempt < 3:
-            delay = 10.0 * (2**attempt)
-            logger.warning("chat attempt %d got %d — retrying in %.0fs", attempt + 1, response.status_code, delay)
+        # 404 belongs here: the gateway rejects with "model is not in the
+        # local model set" while fusion-mlx restarts — transient, and the
+        # run-level cost of killing an episode over it is a wasted workspace.
+        if status in (404, 429, 500, 502, 503, 504) and attempt < 3:
+            delay = _retry_after if _retry_after is not None else 10.0 * (2**attempt)
+            logger.warning("chat attempt %d got %d — retrying in %.0fs", attempt + 1, status, delay)
             time.sleep(delay)
             continue
-        if response.status_code == 401 and attempt < 3:
+        if status == 401 and attempt < 3:
             delay = 60.0 * (2**attempt)
             logger.warning("chat attempt %d got 401 (key rotated?) — retrying in %.0fs", attempt + 1, delay)
             time.sleep(delay)
             continue
-        response.raise_for_status()
-        data = response.json()
+        if status >= 400:
+            raise RuntimeError(f"chat failed with status {status}: {body[:200].decode('utf-8', errors='replace')}")
+        data = json.loads(body)
         content = data["choices"][0]["message"]["content"]
         usage = data.get("usage") or {}
         tokens = int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
