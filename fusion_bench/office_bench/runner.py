@@ -43,6 +43,39 @@ logger = logging.getLogger(__name__)
 ARM = "fusion-harness"
 
 
+def _engine_load(mlx_url: str) -> dict:
+    """Per-task engine telemetry (issue #111): co-tenant load on the shared
+    fusion-mlx engine is the dominant run-to-run variance source, so every
+    core task records the engine's load window at task start. Reads the
+    gateway /stats endpoint (never the raw engine port); fields stay None
+    when the engine does not expose them or the tap fails — telemetry is
+    observational and must never fail a task."""
+    base = mlx_url.rstrip("/")
+    if base.endswith("/v1"):
+        base = base[:-3]
+    telemetry = {"engine_rss_gb": None, "engine_models_loaded": None, "engine_queue_depth": None}
+    try:
+        resp = httpx.get(f"{base}/stats", timeout=5.0)
+        if resp.status_code != 200:
+            logger.warning("engine telemetry: %s/stats returned %d", base, resp.status_code)
+            return telemetry
+        data = resp.json()
+        mem = data.get("current_model_memory")
+        if isinstance(mem, (int, float)) and mem > 0:
+            # Engine model (wired) memory in GB — the closest load signal the
+            # gateway exposes; true process RSS is not exposed over HTTP.
+            telemetry["engine_rss_gb"] = round(mem / 1e9, 2)
+        loaded = data.get("loaded_count")
+        if isinstance(loaded, int):
+            telemetry["engine_models_loaded"] = loaded
+        queue = data.get("active_requests")
+        if isinstance(queue, int):
+            telemetry["engine_queue_depth"] = queue
+    except Exception as exc:  # noqa: BLE001 — telemetry must never fail a task
+        logger.warning("engine telemetry unavailable: %s", str(exc)[-120:])
+    return telemetry
+
+
 class ToolHintRunner(FusionHarnessRunner):
     """Issue #101: injects one-shot tool-signature hints after the same
     tool-call family fails N consecutive times. 0 keeps legacy behavior."""
@@ -259,6 +292,14 @@ def build_summary(results: list[dict], run_id: str, created_at: str) -> dict:
             ),
             "passed_best": sum(1 for row in bon_rows if row.get("passed_best")),
         }
+
+    # Issue #111: per-run engine load window (min/max over core rows that
+    # carry telemetry) so A/B arms with divergent load windows are visible
+    # in summary.json without reconstructing conditions manually.
+    engine_load: dict[str, dict] = {}
+    for field in ("engine_rss_gb", "engine_models_loaded", "engine_queue_depth"):
+        vals = [row.get(field) for row in core if isinstance(row.get(field), (int, float))]
+        engine_load[field] = {"min": min(vals), "max": max(vals)} if vals else {"min": None, "max": None}
     return {
         "run_id": run_id,
         "created_at": created_at,
@@ -278,6 +319,7 @@ def build_summary(results: list[dict], run_id: str, created_at: str) -> dict:
                 },
                 "contracts": contracts,
                 "best_of_n": best_of_n_stats,
+                "engine_load": engine_load,
             }
         },
     }
@@ -461,8 +503,23 @@ async def run_office(
                 "tokens_out": 0,
                 "wall_s": 0.0,
                 "model": model,
+                "engine_rss_gb": None,
+                "engine_models_loaded": None,
+                "engine_queue_depth": None,
             }
         workspace = out_dir / "workspaces" / (task.task_id if repeat == 1 else f"{task.task_id}-r{repeat_idx}")
+        # Issue #111: capture the engine load window at task start (each
+        # repeat gets its own sample) — ab_gate flags arms whose load windows
+        # diverge, since co-tenant load is the dominant variance source.
+        engine_load = _engine_load(mlx_url)
+        logger.info(
+            "engine load at task %s r%d: rss=%.2fGB models=%s queue=%s",
+            task.task_id,
+            repeat_idx,
+            engine_load["engine_rss_gb"] if engine_load["engine_rss_gb"] is not None else -1,
+            engine_load["engine_models_loaded"],
+            engine_load["engine_queue_depth"],
+        )
         task.materialize(workspace)
         # #107: the core loop must receive the injected system prompt too.
         # #101: wrap in ToolHintRunner when tool-signature hints are enabled.
@@ -527,6 +584,7 @@ async def run_office(
                         "tool_hints_fired": getattr(runner, "tool_hints_fired", 0),
                         "harness_error": harness_error,
                         "model": model,
+                        **engine_load,
                     }
                 )
                 + "\n"
@@ -548,6 +606,7 @@ async def run_office(
             "wall_s": round(result.wall_s, 2),
             "contract_id": task.contract_id,
             "model": model,
+            **engine_load,
         }
 
     # #114 best-of-N: sample K independent episodes per task and score the
