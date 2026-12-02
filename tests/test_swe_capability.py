@@ -1109,3 +1109,47 @@ class TestGenerationResilience:
         assert calls == ["a__b-2"]
         assert failed == []
         assert [p["fix_patch"] for p in patches] == ["diff --git a/kept", "diff --git a/new a__b-2"]
+
+
+class TestEvaluateDatasetFilter:
+    def test_stale_source_entries_excluded_from_harness_datasets(self, tmp_path, monkeypatch):
+        # A subset source with zero instances (repo dropped during sampling)
+        # must not reach the harness: its PR rows have no patch rows and the
+        # resulting KeyError kills the whole eval via stop_on_error.
+        from fusion_bench.swe_capability import runner as run_mod
+
+        src = tmp_path / "src"
+        src.mkdir()
+        (src / "go__a__b_dataset.jsonl").write_text(
+            json.dumps({"org": "a", "repo": "b", "number": 1, "fix_patch": "diff"}) + "\n"
+        )
+        (src / "rust__c__d_dataset.jsonl").write_text(
+            json.dumps({"org": "c", "repo": "d", "number": 986, "fix_patch": "diff"}) + "\n"
+        )
+        subset = {
+            "instances": [
+                {"instance_id": "a__b-1", "lang": "go", "repo": "b", "source_file": "go__a__b_dataset.jsonl"}
+            ],
+            "sources": [
+                {"lang": "go", "file": "go__a__b_dataset.jsonl"},
+                {"lang": "rust", "file": "rust__c__d_dataset.jsonl"},
+            ],
+        }
+        subset_path = tmp_path / "subset.json"
+        subset_path.write_text(json.dumps(subset))
+        captured = {}
+
+        def fake_run(cmd, **kwargs):
+            config = json.loads((tmp_path / "cfg" / "config.json").read_text())
+            captured["dataset_files"] = config["dataset_files"]
+            out = tmp_path / "cfg" / "output"
+            (out / "final_report.json").write_text(json.dumps({"resolved_ids": []}))
+            return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+        monkeypatch.setattr(run_mod, "preflight_harness_import", lambda *a, **k: None)
+        monkeypatch.setattr(run_mod, "harness_repo", lambda: tmp_path / "harness")
+        monkeypatch.setattr(run_mod, "require_docker", lambda: None)
+        monkeypatch.setattr(run_mod, "_preclone_repos", lambda *a, **k: [])
+        monkeypatch.setattr(run_mod.subprocess, "run", fake_run)
+        run_mod.evaluate_patches(subset_path, src, tmp_path / "p.jsonl", tmp_path / "cfg")
+        assert captured["dataset_files"] == [str((src / "go__a__b_dataset.jsonl").resolve())]

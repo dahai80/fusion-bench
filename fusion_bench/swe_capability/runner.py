@@ -394,7 +394,14 @@ def evaluate_patches(
     preflight_harness_import(repo)
     require_docker()
     subset = json.loads(Path(subset_path).read_text(encoding="utf-8"))
-    dataset_files = [str((Path(sources_dir) / src["file"]).resolve()) for src in subset["sources"]]
+    # Only feed the harness dataset files that hold at least one subset
+    # instance. Stale source entries (e.g. a repo dropped during subset
+    # sampling) make the harness instantiate their PRs, which have no patch
+    # rows — a KeyError there kills the whole eval via stop_on_error.
+    used_sources = {inst.get("source_file") for inst in subset["instances"]}
+    dataset_files = [
+        str((Path(sources_dir) / src["file"]).resolve()) for src in subset["sources"] if src["file"] in used_sources
+    ]
     workdir = Path(workdir).resolve()
     output_dir = workdir / "output"
     output_dir.mkdir(parents=True, exist_ok=True)
