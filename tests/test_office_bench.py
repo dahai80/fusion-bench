@@ -741,6 +741,73 @@ class TestEngineBabysit:
         monkeypatch.setattr(runner, "SVCTL", Path("/nonexistent/fusion-sv"))
         monkeypatch.setattr(runner, "MLXCTL", Path("/nonexistent/start.sh"))
 
+    def test_engine_telemetry_parses_status_payload(self, monkeypatch):
+        # Issue #111: per-task engine load telemetry from /api/status.
+        from fusion_bench.office_bench import runner
+
+        class FakeResp:
+            status_code = 200
+
+            def json(self):
+                return {
+                    "model_memory_used": 42 * 1024**3,
+                    "models_loaded": 3,
+                    "metrics": {"active_requests": 7},
+                }
+
+        calls = []
+
+        def fake_get(url, **kw):
+            calls.append(url)
+            return FakeResp()
+
+        monkeypatch.setattr(runner.httpx, "get", fake_get)
+        out = runner._engine_telemetry("http://engine/v1")
+        assert "api/status" in calls[0]
+        assert out == {
+            "engine_model_memory_gb": 42.0,
+            "engine_models_loaded": 3,
+            "engine_active_requests": 7,
+        }
+
+    def test_engine_telemetry_degrades_to_none_fields(self, monkeypatch):
+        # Auth failure / missing endpoint must never gate the run — the
+        # fields stay None and the row shape stays stable.
+        from fusion_bench.office_bench import runner
+
+        class FakeResp:
+            status_code = 401
+
+        monkeypatch.setattr(runner.httpx, "get", lambda url, **kw: FakeResp())
+        assert runner._engine_telemetry("http://engine/v1") == {
+            "engine_model_memory_gb": None,
+            "engine_models_loaded": None,
+            "engine_active_requests": None,
+        }
+        monkeypatch.setattr(
+            runner.httpx,
+            "get",
+            lambda url, **kw: (_ for _ in ()).throw(runner.httpx.HTTPError("boom")),
+        )
+        assert runner._engine_telemetry("http://engine/v1")["engine_models_loaded"] is None
+
+    @pytest.mark.asyncio
+    async def test_core_rows_carry_engine_telemetry_fields(self, tmp_path, monkeypatch):
+        from fusion_bench.office_bench import runner
+
+        monkeypatch.setattr(
+            runner,
+            "_engine_telemetry",
+            lambda url: {"engine_model_memory_gb": 30.0, "engine_models_loaded": 2, "engine_active_requests": 1},
+        )
+        self._patch_saturated_runner(monkeypatch, tokens_in=100, tokens_out=10)
+        summary = await runner.run_office("http://engine/v1", "m", tmp_path, limit=1)
+        rows = json.loads((tmp_path / "results.json").read_text())
+        core = [r for r in rows if not r.get("negative_probe")]
+        assert core and all("engine_models_loaded" in r and "engine_model_memory_gb" in r for r in core)
+        load = summary["arms"]["fusion-harness"]["engine_load"]
+        assert load["engine_models_loaded"] == {"min": 2, "max": 2}
+
     def test_unreachable_no_babysit_returns_false(self, monkeypatch):
         from fusion_bench.office_bench import runner
 

@@ -139,6 +139,41 @@ def _probe(mlx_url: str) -> bool:
         return False
 
 
+def _engine_telemetry(mlx_url: str) -> dict:
+    """#111: per-task engine load telemetry (RSS / loaded models / queue
+    depth) so A/B arms can be checked for load-window matching. Best-effort:
+    any failure (auth, missing endpoint, engine busy) yields None fields —
+    telemetry is diagnostic metadata, never a run gate. Read from the same
+    /api/status endpoint the operator CLI uses, with the bench client key."""
+    from ..harness_bench.model_client import client_key
+
+    out = {"engine_model_memory_gb": None, "engine_models_loaded": None, "engine_active_requests": None}
+    try:
+        resp = httpx.get(
+            f"{mlx_url}/api/status",
+            headers={"Authorization": f"Bearer {client_key()}"},
+            timeout=10.0,
+        )
+        if resp.status_code != 200:
+            return out
+        data = resp.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.debug("engine telemetry unavailable: %s", exc)
+        return out
+    mem = data.get("model_memory_used")
+    if isinstance(mem, (int, float)):
+        out["engine_model_memory_gb"] = round(float(mem) / (1024**3), 2)
+    loaded = data.get("models_loaded")
+    if isinstance(loaded, int):
+        out["engine_models_loaded"] = loaded
+    metrics = data.get("metrics")
+    metrics = metrics if isinstance(metrics, dict) else {}
+    val = metrics.get("active_requests")
+    if isinstance(val, int):
+        out["engine_active_requests"] = val
+    return out
+
+
 def _wait_ready(mlx_url: str, deadline_s: float) -> bool:
     deadline = time.monotonic() + deadline_s
     while time.monotonic() < deadline:
@@ -244,6 +279,14 @@ def build_summary(results: list[dict], run_id: str, created_at: str) -> dict:
         bucket["passed"] += 1 if row["passed"] else 0
     for stats in contracts.values():
         stats["rate"] = round(stats["passed"] / stats["total"], 4) if stats["total"] else 0.0
+    # #111: engine load range over the run so ab_gate can flag arms whose
+    # load windows differ (the round-3 skills#15 A/B lesson: clean-window
+    # no-skill scores spanned 15-22/22 purely from engine contention).
+    engine_load: dict[str, dict] = {}
+    for field in ("engine_model_memory_gb", "engine_models_loaded", "engine_active_requests"):
+        vals = [row.get(field) for row in core if isinstance(row.get(field), (int, float))]
+        if vals:
+            engine_load[field] = {"min": min(vals), "max": max(vals)}
     return {
         "run_id": run_id,
         "created_at": created_at,
@@ -262,6 +305,7 @@ def build_summary(results: list[dict], run_id: str, created_at: str) -> dict:
                     "families": families,
                 },
                 "contracts": contracts,
+                "engine_load": engine_load,
             }
         },
     }
@@ -427,6 +471,7 @@ async def run_office(
     results: list[dict] = []
 
     async def _run_core_once(task, repeat_idx) -> dict:
+        telemetry = _engine_telemetry(mlx_url)
         engine_ok = ensure_engine(mlx_url, babysit=babysit)
         if not engine_ok:
             logger.error("task %s skipped: engine unreachable, no babysit (#60)", task.task_id)
@@ -508,6 +553,7 @@ async def run_office(
                         "verify_detail": detail,
                         "verify_retries": getattr(result, "verify_retries", 0),
                         "tool_hints_fired": getattr(runner, "tool_hints_fired", 0),
+                        **telemetry,
                         "harness_error": harness_error,
                         "model": model,
                     }
@@ -524,6 +570,7 @@ async def run_office(
             "verify_detail": detail,
             "verify_retries": getattr(result, "verify_retries", 0),
             "tool_hints_fired": getattr(runner, "tool_hints_fired", 0),
+            **telemetry,
             "run_error": result.error or "",
             "harness_error": harness_error,
             "tokens_in": result.tokens_in,
