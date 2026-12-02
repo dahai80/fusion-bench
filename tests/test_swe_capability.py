@@ -131,6 +131,37 @@ class TestReport:
         assert "multi-swe-bench/multi-swe-bench" in report["config"]["harness"]
 
 
+@pytest.fixture(autouse=True)
+def _skip_preflight_for_stub_harness(request, monkeypatch):
+    # Orchestration tests drive run_episodes against stub harness trees that
+    # are not real multi_swe_bench checkouts; preflight itself has its own
+    # tests below against real minimal trees.
+    if request.cls is TestPreflightHarnessImport:
+        return
+    monkeypatch.setattr(runner_module, "preflight_harness_import", lambda repo: None)
+
+
+class TestPreflightHarnessImport:
+    def _make_tree(self, tmp_path, broken: bool):
+        pkg = tmp_path / "h" / "multi_swe_bench" / "harness" / "repos" / "python"
+        pkg.mkdir(parents=True)
+        (tmp_path / "h" / "multi_swe_bench" / "__init__.py").write_text("")
+        (tmp_path / "h" / "multi_swe_bench" / "harness" / "__init__.py").write_text("")
+        (tmp_path / "h" / "multi_swe_bench" / "harness" / "repos" / "__init__.py").write_text("")
+        if broken:
+            (pkg / "__init__.py").write_text("from . import qiskit\n")
+        else:
+            (pkg / "__init__.py").write_text("")
+        return tmp_path / "h"
+
+    def test_good_tree_passes(self, tmp_path):
+        runner_module.preflight_harness_import(self._make_tree(tmp_path, broken=False))
+
+    def test_broken_tree_fails_loud_with_remediation(self, tmp_path):
+        with pytest.raises(RuntimeError, match="Remediation"):
+            runner_module.preflight_harness_import(self._make_tree(tmp_path, broken=True))
+
+
 class TestRunner:
     def test_harness_missing_fails_loud(self, tmp_path, monkeypatch):
         monkeypatch.setenv("FUSION_MSW_HARNESS", str(tmp_path))
@@ -970,3 +1001,130 @@ class TestAuthRotationRetry:
         patch = runner.default_generate("prompt", "m", "http://stub")
         assert patch.startswith("diff --git")
         assert len(calls) == 2
+
+
+class TestGenerationResilience:
+    def test_retry_after_header_honored(self, monkeypatch):
+        import httpx as _hx
+
+        calls = {"n": 0}
+        sleeps = []
+
+        def fake_post(url, headers=None, json=None, timeout=None):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return _hx.Response(429, headers={"Retry-After": "37"}, request=_hx.Request("POST", url))
+            return _hx.Response(
+                200,
+                request=_hx.Request("POST", url),
+                json={"choices": [{"message": {"content": "diff --git a/f b/f\n"}}]},
+            )
+
+        monkeypatch.setattr(runner_module.httpx, "post", fake_post)
+        monkeypatch.setattr(runner_module.time, "sleep", lambda s: sleeps.append(s))
+        out = runner_module.default_generate("p", "m", "http://x/v1")
+        assert calls["n"] == 2
+        assert sleeps == [37.0]
+        assert out.startswith("diff")
+
+    def test_429_without_header_backs_off_exponentially(self, monkeypatch):
+        import httpx as _hx
+
+        calls = {"n": 0}
+        sleeps = []
+
+        def fake_post(url, headers=None, json=None, timeout=None):
+            calls["n"] += 1
+            if calls["n"] <= 2:
+                return _hx.Response(429, request=_hx.Request("POST", url))
+            return _hx.Response(
+                200,
+                request=_hx.Request("POST", url),
+                json={"choices": [{"message": {"content": "diff --git a/f b/f\n"}}]},
+            )
+
+        monkeypatch.setattr(runner_module.httpx, "post", fake_post)
+        monkeypatch.setattr(runner_module.time, "sleep", lambda s: sleeps.append(s))
+        monkeypatch.setattr(runner_module.random, "uniform", lambda a, b: 0.0)
+        runner_module.default_generate("p", "m", "http://x/v1")
+        assert calls["n"] == 3
+        assert sleeps == [10.0, 20.0]
+
+    def test_circuit_breaker_aborts_mixed_run_before_harness(self, tmp_path, monkeypatch):
+        src = tmp_path / "src"
+        src.mkdir()
+        for i in range(10):
+            (src / f"go__a__r{i}_dataset.jsonl").write_text(
+                json.dumps(
+                    {"instance_id": f"a__r{i}-1", "org": "a", "repo": f"r{i}", "number": 1, "title": "t", "body": "b"}
+                )
+                + "\n"
+            )
+        subset = {
+            "subset_id": "t",
+            "seed": 1,
+            "target_size": 10,
+            "instances": [
+                {
+                    "instance_id": f"a__r{i}-1",
+                    "lang": "go",
+                    "repo": f"a__r{i}",
+                    "source_file": f"go__a__r{i}_dataset.jsonl",
+                }
+                for i in range(10)
+            ],
+            "sources": [{"file": f"go__a__r{i}_dataset.jsonl"} for i in range(10)],
+        }
+        subset_path = tmp_path / "subset.json"
+        subset_path.write_text(json.dumps(subset))
+        docker_called = []
+
+        def fake_generate(prompt, row):
+            if row["instance_id"] in {"a__r0-1", "a__r1-1", "a__r2-1", "a__r3-1"}:
+                raise RuntimeError("429 Too Many Requests")
+            return "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n-x\n+y\n"
+
+        monkeypatch.setattr(runner_module, "require_docker", lambda: docker_called.append(1))
+        with pytest.raises(RuntimeError, match="circuit-breaker"):
+            run_episodes(
+                subset_path,
+                "m",
+                tmp_path / "ep.jsonl",
+                sources_dir=src,
+                workdir=tmp_path / "wd",
+                harness_dir=tmp_path / "h",
+                generate_fn=fake_generate,
+            )
+        assert not docker_called
+
+    def test_generate_patches_resume_reuses_existing_patches(self, tmp_path):
+        src = tmp_path / "src"
+        src.mkdir()
+        ids = ["a__b-1", "a__b-2"]
+        with open(src / "go__a__b_dataset.jsonl", "w") as fh:
+            for i in ids:
+                fh.write(json.dumps({"instance_id": i, "title": "t", "body": "b"}) + "\n")
+        subset = {
+            "instances": [{"instance_id": i, "lang": "go", "repo": "b"} for i in ids],
+            "sources": [{"file": "go__a__b_dataset.jsonl"}],
+        }
+        subset_path = tmp_path / "subset.json"
+        subset_path.write_text(json.dumps(subset))
+        # Prior run: instance 1 has a real patch, instance 2 failed with an
+        # empty patch — resume must reuse 1 and regenerate only 2.
+        out = tmp_path / "p.jsonl"
+        prior = [
+            {"org": "a", "repo": "b", "number": 1, "fix_patch": "diff --git a/kept"},
+            {"org": "a", "repo": "b", "number": 2, "fix_patch": ""},
+        ]
+        out.write_text("".join(json.dumps(r) + "\n" for r in prior))
+        calls = []
+
+        def gen(prompt, row):
+            calls.append(row["instance_id"])
+            return f"diff --git a/new {row['instance_id']}"
+
+        patches, failed = generate_patches(subset_path, src, out, "m", generate_fn=gen, resume=True)
+        assert calls == ["a__b-2"]
+        assert failed == []
+        assert [p["fix_patch"] for p in patches] == ["diff --git a/kept", "diff --git a/new a__b-2"]

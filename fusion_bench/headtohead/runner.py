@@ -8,6 +8,7 @@ every report.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -82,13 +83,28 @@ def generate_arm_patches(
     for inst in subset["instances"]:
         instance_id = inst["instance_id"]
         row = rows[instance_id]
-        record = {"instance_id": instance_id, "model": arm, "generator": f"headtohead:{arm}"}
+        prompt = f"Repository: {row['org']}/{row['repo']}\nIssue:\n{_issue_text(row)}\n\nFix the bug with a minimal patch, then stop."
+        record = {
+            "instance_id": instance_id,
+            "model": arm,
+            "generator": f"headtohead:{arm}",
+            # Fairness provenance (issue #91): every arm must see the identical
+            # task text — cmd_headtohead asserts prompt_sha256 equality across arms.
+            "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+            "retries": 0,
+            # Issue #91 review: exit 0 + a non-empty diff proves the agent
+            # produced a patch, not that the result was accepted — `accepted`
+            # stays False here and is set only from the evaluator's explicit
+            # verdict after the harness scores the patch.
+            "patch_produced": False,
+            "accepted": None,
+        }
         try:
             pristine, workspace = _workspace_pair(generator, row)
-            prompt = f"Repository: {row['org']}/{row['repo']}\nIssue:\n{_issue_text(row)}\n\nFix the bug with a minimal patch, then stop."
             patch, duration = run_agent_fn(cmd, env_over, workspace, prompt)
             record["patch"] = patch
             record["duration_s"] = round(duration, 1)
+            record["patch_produced"] = True
             logger.info("headtohead %s %s: patch ready (%.0fs)", arm, instance_id, duration)
         except Exception as exc:  # noqa: BLE001 — one failed agent run must not kill the sweep
             record["patch"] = ""
@@ -97,6 +113,17 @@ def generate_arm_patches(
         out_lines.append(json.dumps(record, ensure_ascii=False))
     patch_file.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
     return patch_file
+
+
+def mark_accepted(patch_file: Path, verdicts: dict[str, bool]) -> None:
+    """Set `accepted` from the evaluator's explicit verdict (issue #91 review):
+    a produced patch is not an accepted result until the harness resolves it —
+    exit 0 plus a non-empty diff only proves patch_produced."""
+    rows = [json.loads(line) for line in patch_file.read_text(encoding="utf-8").strip().splitlines()]
+    for row in rows:
+        row["accepted"] = bool(verdicts.get(row["instance_id"], False))
+    patch_file.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    logger.info("accepted marked from eval verdicts: %d/%d resolved", sum(verdicts.values()), len(rows))
 
 
 def evaluate_arm(subset_path: Path, patch_file: Path, sources_dir: Path, workdir: Path) -> dict[str, bool]:
@@ -119,6 +146,15 @@ def build_report(
     results: dict[str, dict],
 ) -> dict:
     """Aggregate per-arm eval results into the weekly gap report dict."""
+    # Fairness invariant (issue #91): every arm must be scored on the identical
+    # instance set — a missing arm key is a harness bug, not a lost task.
+    expected = {inst["instance_id"] for inst in subset["instances"]}
+    for arm, arm_results in results.items():
+        if set(arm_results) != expected:
+            raise RuntimeError(
+                f"arm {arm} instance set diverged from subset: missing={sorted(expected - set(arm_results))} "
+                f"extra={sorted(set(arm_results) - expected)}"
+            )
     per_task = []
     for inst in subset["instances"]:
         instance_id = inst["instance_id"]

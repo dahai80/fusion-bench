@@ -298,6 +298,21 @@ def main():
     hh_parser.add_argument("--out", required=True, help="Output report JSON path")
     hh_parser.set_defaults(func=lambda a: None)
 
+    # mine (#94) — weekly hard-case mining from gateway + fusion-code captures
+    mine_parser = subparsers.add_parser(
+        "mine",
+        help="Mine weekly hard-case candidates from capture layers into a triage queue (issue #94)",
+    )
+    mine_parser.add_argument("--week", type=int, required=True, help="ISO week number to mine")
+    mine_parser.add_argument(
+        "--outcomes-dir", default=None, help="fusion-code outcomes dir (default ~/.fusion-code/outcomes)"
+    )
+    mine_parser.add_argument("--gateway-export", default=None, help="gw#755 correlation rows JSONL export path")
+    mine_parser.add_argument(
+        "--out", default=None, help="Triage queue output path (default bench/mining/week-N/candidates.json)"
+    )
+    mine_parser.set_defaults(func=lambda a: None)
+
     # swe-capability (#74) — public code capability score (Multi-SWE-bench, M1)
     swe_parser = subparsers.add_parser(
         "swe-capability",
@@ -344,6 +359,11 @@ def main():
         "--workdir",
         default="/tmp/msw-eval",
         help="Scratch dir for patches, harness config and reports (default /tmp/msw-eval)",
+    )
+    s_run.add_argument(
+        "--resume",
+        action="store_true",
+        help="Reuse non-empty patches already in the workdir patches file; generate only the missing instances (issue #105)",
     )
     s_report = swe_sub.add_parser("report", help="Build the capability report from real episode rows")
     s_report.add_argument("--episodes", required=True, help="Episodes jsonl written by `swe-capability run`")
@@ -571,6 +591,7 @@ def main():
         "durability": lambda: cmd_durability(args),
         "swe-capability": lambda: cmd_swe_capability(args),
         "headtohead": lambda: cmd_headtohead(args),
+        "mine": lambda: cmd_mine(args),
         "golden": lambda: cmd_golden(args),
         "compare": lambda: asyncio.run(cmd_compare(args)),
         "gates": lambda: cmd_gates(args),
@@ -1172,6 +1193,26 @@ def cmd_durability(args):
     print(f"Durability verify: pass ({args.dataset} reproduces {args.report})")
 
 
+def cmd_mine(args):
+    """Weekly hard-case mining (#94): join gateway correlation rows with
+    fusion-code outcome events on correlation id, rank candidate hard cases,
+    write the triage queue. Local + read-only on both sources, no LLM calls —
+    human triage required before anything enters a task pool."""
+    from .mining.hardcase import run_mine
+
+    result = run_mine(
+        args.week,
+        outcomes_dir=Path(args.outcomes_dir) if args.outcomes_dir else None,
+        gateway_export=Path(args.gateway_export) if args.gateway_export else None,
+        out=Path(args.out) if args.out else None,
+    )
+    print(
+        f"mining week {result['week']}: {result['outcome_events']} outcome events, "
+        f"{result['gateway_rows']} gateway rows -> {result['candidates']} candidates "
+        f"(queue: {result['queue']}; triage required)"
+    )
+
+
 def cmd_headtohead(args):
     """Weekly head-to-head gap report over the external suite (issue #91).
 
@@ -1182,7 +1223,7 @@ def cmd_headtohead(args):
     import tempfile
 
     from .external_bench.swebench import EXTERNAL_SUITES, load_external_subset
-    from .headtohead.runner import build_report, evaluate_arm, generate_arm_patches
+    from .headtohead.runner import build_report, evaluate_arm, generate_arm_patches, mark_accepted
     from .swe_capability.runner import load_source_rows
 
     arms = [a.strip() for a in args.arms.split(",") if a.strip()]
@@ -1196,9 +1237,27 @@ def cmd_headtohead(args):
     manifest_file, manifest_root = EXTERNAL_SUITES[args.suite]
     manifest_path = manifest_root / manifest_file
     results = {}
+    prompt_hashes: dict[str, dict[str, str]] = {}
     for arm in arms:
         patch_file = generate_arm_patches(arm, subset, sources_dir, rows, Path(args.workdir))
+        # Fairness assertion (issue #91): every arm must see byte-identical
+        # task text per instance — a prompt drift invalidates the comparison.
+        arm_hashes = {}
+        for line in patch_file.read_text(encoding="utf-8").strip().splitlines():
+            rec = _json.loads(line)
+            arm_hashes[rec["instance_id"]] = rec.get("prompt_sha256", "")
+        prompt_hashes[arm] = arm_hashes
         results[arm] = evaluate_arm(subset_path, patch_file, sources_dir, Path(args.workdir))
+        # Issue #91 review: `accepted` comes only from the evaluator verdict,
+        # never from a successful agent exit.
+        mark_accepted(patch_file, results[arm])
+    first_arm_hashes = prompt_hashes[arms[0]]
+    for arm in arms[1:]:
+        if prompt_hashes[arm] != first_arm_hashes:
+            raise RuntimeError(
+                f"headtohead fairness violated: arm {arm} task text diverges from {arms[0]} "
+                "(prompt_sha256 mismatch) — comparison invalid, refusing to score"
+            )
     report = build_report(args.week, arms, subset, manifest_path, results)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(_json.dumps(report, indent=2) + "\n", encoding="utf-8")
@@ -1267,6 +1326,7 @@ def cmd_swe_capability(args):
             ),
             generator=args.generator,
             revision_rounds=args.revision_rounds,
+            resume=getattr(args, "resume", False),
         )
         print(f"SWE episodes written to {args.out} ({len(rows)} rows)")
         return

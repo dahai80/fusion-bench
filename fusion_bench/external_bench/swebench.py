@@ -50,6 +50,32 @@ def _number_from_instance_id(instance_id: str) -> int:
     return int(tail)
 
 
+def _test_entries(names: list, test_phase: str) -> dict:
+    """Convert a SWE-bench-Lite name-list into the upstream Multi-SWE-bench
+    dict[str, Test] shape ({run, test, fix} statuses) — the harness's
+    dataclasses_json decoder rejects plain lists (#105)."""
+    entries = {}
+    for name in names:
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"non-string test name in {test_phase} list: {name!r}")
+        entries[name] = {"run": "PASS", "test": test_phase, "fix": "PASS"}
+    return entries
+
+
+def _empty_test_result() -> dict:
+    """Zero-value TestResult the Dataset schema requires (run/test/fix results
+    are produced by the harness at evaluation time; the converted row only
+    needs a decode-valid structure — never fabricated counts)."""
+    return {
+        "passed_count": 0,
+        "failed_count": 0,
+        "skipped_count": 0,
+        "passed_tests": [],
+        "failed_tests": [],
+        "skipped_tests": [],
+    }
+
+
 def convert_row(row: pd.Series) -> dict:
     """Map one SWE-bench_Lite row to the Multi-SWE-bench dataset schema."""
     org, _, repo = row["repo"].partition("/")
@@ -80,14 +106,17 @@ def convert_row(row: pd.Series) -> dict:
         "resolved_issues": [],
         "fix_patch": str(row.get("patch") or ""),
         "test_patch": str(row.get("test_patch") or ""),
-        "fixed_tests": [],
-        "p2p_tests": p2p,
-        "f2p_tests": f2p,
-        "s2p_tests": [],
-        "n2p_tests": [],
-        "run_result": {},
-        "test_patch_result": {},
-        "fix_patch_result": {},
+        # dict[str, Test] per the upstream Dataset schema (#105): f2p tests
+        # exist pre-fix and FAIL there; p2p tests PASS throughout. SWE-bench-Lite
+        # has no skip/new-phase lists — left empty, never fabricated.
+        "fixed_tests": _test_entries(f2p, "FAIL"),
+        "p2p_tests": _test_entries(p2p, "PASS"),
+        "f2p_tests": _test_entries(f2p, "FAIL"),
+        "s2p_tests": {},
+        "n2p_tests": {},
+        "run_result": _empty_test_result(),
+        "test_patch_result": _empty_test_result(),
+        "fix_patch_result": _empty_test_result(),
         "instance_id": instance_id,
         "hints": str(row.get("hints_text") or ""),
     }
