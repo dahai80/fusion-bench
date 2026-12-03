@@ -1325,3 +1325,111 @@ class TestBestOfN:
         core = [r for r in rows if not r.get("negative_probe")]
         assert all("best_of_n" not in r for r in core)
         assert summary["arms"]["fusion-harness"]["best_of_n"] is None
+
+
+class TestEngineTelemetry:
+    def test_engine_load_parses_gateway_stats(self, monkeypatch):
+        from fusion_bench.office_bench.runner import _engine_load
+
+        class Resp:
+            status_code = 200
+
+            def json(self):
+                return {"current_model_memory": 42_030_212_091, "loaded_count": 4, "active_requests": 2}
+
+        monkeypatch.setattr("fusion_bench.office_bench.runner.httpx.get", lambda url, timeout: Resp())
+        load = _engine_load("http://localhost:11432/v1")
+        assert load == {"engine_rss_gb": 42.03, "engine_models_loaded": 4, "engine_queue_depth": 2}
+
+    def test_engine_load_none_on_engine_failure(self, monkeypatch):
+        from fusion_bench.office_bench.runner import _engine_load
+
+        def boom(url, timeout):
+            raise OSError("connection refused")
+
+        monkeypatch.setattr("fusion_bench.office_bench.runner.httpx.get", boom)
+        load = _engine_load("http://localhost:11432/v1")
+        assert load == {"engine_rss_gb": None, "engine_models_loaded": None, "engine_queue_depth": None}
+
+    def test_engine_load_non_200_stays_none(self, monkeypatch):
+        from fusion_bench.office_bench.runner import _engine_load
+
+        monkeypatch.setattr(
+            "fusion_bench.office_bench.runner.httpx.get",
+            lambda url, timeout: type("R", (), {"status_code": 503, "json": lambda self: {}})(),
+        )
+        load = _engine_load("http://localhost:11432")
+        assert load["engine_rss_gb"] is None
+
+    def test_summary_carries_load_window(self):
+        results = [
+            {
+                "task_type": "office_xlsx",
+                "passed": True,
+                "model": "m",
+                "engine_rss_gb": 40.0,
+                "engine_models_loaded": 3,
+                "engine_queue_depth": 1,
+            },
+            {
+                "task_type": "office_xlsx",
+                "passed": False,
+                "model": "m",
+                "engine_rss_gb": 42.03,
+                "engine_models_loaded": 4,
+                "engine_queue_depth": 5,
+            },
+            {
+                "task_type": "office_docx",
+                "passed": True,
+                "model": "m",
+                "engine_rss_gb": None,
+                "engine_models_loaded": None,
+                "engine_queue_depth": None,
+            },
+        ]
+        summary = build_summary(results, run_id="r", created_at="t")
+        load = summary["arms"]["fusion-harness"]["engine_load"]
+        assert load["engine_rss_gb"] == {"min": 40.0, "max": 42.03}
+        assert load["engine_models_loaded"] == {"min": 3, "max": 4}
+        assert load["engine_queue_depth"] == {"min": 1, "max": 5}
+
+    def test_summary_load_none_without_telemetry(self):
+        summary = build_summary([], run_id="r", created_at="t")
+        assert summary["arms"]["fusion-harness"]["engine_load"]["engine_rss_gb"] == {"min": None, "max": None}
+
+
+class TestAbGateLoadWarning:
+    def _core_row(self, passed):
+        return {
+            "task_id": "t",
+            "task_type": "office_xlsx",
+            "passed": passed,
+            "score": 1.0 if passed else 0.0,
+            "harness_error": False,
+            "negative_probe": False,
+            "contract_id": "",
+        }
+
+    def test_load_warning_when_arm_windows_diverge(self):
+        from fusion_bench.office_bench.ab_gate import ab_report, render_markdown
+
+        pre = [dict(self._core_row(True), engine_rss_gb=30.0)]
+        post_hot = [dict(self._core_row(True), engine_rss_gb=42.0)]
+        report = ab_report({"baseline": {"pre": pre, "post": pre}, "skill": {"pre": pre, "post": post_hot}})
+        assert report["load_warning"] and "42.00" in report["load_warning"] and "12.00GB" in report["load_warning"]
+        assert "Load warning" in render_markdown(report)
+
+    def test_no_load_warning_inside_threshold(self):
+        from fusion_bench.office_bench.ab_gate import ab_report
+
+        pre = [dict(self._core_row(True), engine_rss_gb=40.0)]
+        post = [dict(self._core_row(True), engine_rss_gb=42.0)]
+        report = ab_report({"baseline": {"pre": pre, "post": pre}, "skill": {"pre": pre, "post": post}})
+        assert report["load_warning"] is None
+
+    def test_load_range_none_when_rows_lack_telemetry(self):
+        from fusion_bench.office_bench.ab_gate import engine_load_range
+
+        rng = engine_load_range([self._core_row(True)])
+        assert rng["engine_rss_gb"] == {"min": None, "max": None}

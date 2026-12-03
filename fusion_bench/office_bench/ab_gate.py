@@ -27,6 +27,36 @@ logger = logging.getLogger(__name__)
 
 NO_MUTATION_CONTRACT = "OB-NOOP-NO-MUTATION"
 HARNESS_SKILLS_ENV = "FUSION_HARNESS_SKILLS"
+# Issue #111: arms whose engine-load windows diverge by more than this many
+# GB of engine (wired) memory get a gate warning — load info, not gate creep.
+LOAD_DRIFT_THRESHOLD_GB = 4.0
+
+
+def engine_load_range(rows: list[dict]) -> dict:
+    """Per-arm engine load window from row telemetry (issue #111). None fields
+    (engine not exposing / older rows) are excluded, not zeroed."""
+    out: dict[str, dict] = {}
+    for field in ("engine_rss_gb", "engine_models_loaded", "engine_queue_depth"):
+        vals = [row.get(field) for row in rows if isinstance(row.get(field), (int, float))]
+        out[field] = {"min": min(vals), "max": max(vals)} if vals else {"min": None, "max": None}
+    return out
+
+
+def _load_drift_warning(arms: dict[str, dict], threshold_gb: float) -> str | None:
+    """Warn (not gate-fail) when arm load windows diverge beyond threshold."""
+    windows = []
+    for arm, a in arms.items():
+        for phase in ("pre", "post"):
+            w = a["engine_load"][phase]["engine_rss_gb"]
+            if w["min"] is not None:
+                windows.append((f"{arm}/{phase}", w["min"], w["max"]))
+    if len(windows) < 2:
+        return None
+    spread = max(w[2] for w in windows) - min(w[1] for w in windows)
+    if spread <= threshold_gb:
+        return None
+    detail = "; ".join(f"{arm} [{lo:.2f}-{hi:.2f}]GB" for arm, lo, hi in windows)
+    return f"engine load windows diverge by {spread:.2f}GB (> {threshold_gb}GB): {detail}"
 
 
 def unauthorized_mutation_rate(rows: list[dict]) -> tuple[float, int, int]:
@@ -160,13 +190,21 @@ def ab_report(runs: dict[str, dict[str, list[dict]]]) -> dict:
             "unauthorized_mutation_rate_post": unauthorized_mutation_rate(post_rows)[0],
             "contracts_pre": _contracts(pre_rows),
             "contracts_post": _contracts(post_rows),
+            "engine_load": {
+                "pre": engine_load_range(pre_rows),
+                "post": engine_load_range(post_rows),
+            },
             "gate": gate_verdict(pre_rows, post_rows),
         }
     overall = "pass" if all(a["gate"]["gate"] == "pass" for a in arms.values()) else "fail"
+    load_warning = _load_drift_warning(arms, LOAD_DRIFT_THRESHOLD_GB)
+    if load_warning:
+        logger.warning("ab report load warning: %s", load_warning)
     report = {
         "generated_at": datetime.now(UTC).isoformat(),
         "harness_injection_audit": harness_injection_audit(),
         "gate": overall,
+        "load_warning": load_warning,
         "arms": arms,
     }
     logger.info("ab report: arms=%s overall_gate=%s", sorted(arms), overall)
@@ -184,17 +222,28 @@ def render_markdown(report: dict) -> str:
         f"(source env: {report['harness_injection_audit']['source_env']}; "
         "fusion-bench harness itself injects none — SYSTEM_PROMPT only)",
         "",
-        "| arm | task Δ (pre→post) | lift claim | flip band | unauthorized-mutation-rate pre→post | gate |",
-        "|---|---|---|---|---|---|",
+        "| arm | task Δ (pre→post) | lift claim | flip band | unauthorized-mutation-rate pre→post | engine load pre→post (rss GB) | gate |",
+        "|---|---|---|---|---|---|---|",
     ]
     for arm, a in sorted(report["arms"].items()):
         band = a["flip_band"] if a["flip_band"] is not None else "n/a (single-run)"
+
+        def _load_window(window: dict) -> str:
+            w = window["engine_rss_gb"]
+            if w["min"] is None:
+                return "n/a"
+            return f"{w['min']}-{w['max']}"
+
         lines.append(
             f"| {arm} | {a['task_pass_rate_pre']}→{a['task_pass_rate_post']} (Δ {a['task_delta']}) "
             f"| {a['lift_claim']} | {band} "
             f"| {a['unauthorized_mutation_rate_pre']}→{a['unauthorized_mutation_rate_post']} "
+            f"| {_load_window(a['engine_load']['pre'])}→{_load_window(a['engine_load']['post'])} "
             f"| {a['gate']['gate']} |"
         )
+    if report.get("load_warning"):
+        lines.append("")
+        lines.append(f"> Load warning (issue #111): {report['load_warning']}")
     lines.append("")
     for arm, a in sorted(report["arms"].items()):
         g = a["gate"]

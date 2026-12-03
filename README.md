@@ -23,7 +23,7 @@ source_of_truth:
 
 Run, benchmark, and auto-tune AI models on Apple Silicon — entirely local, no cloud, no data leaving your device.
 
-[![Tests](https://img.shields.io/badge/Tests-1079-success.svg)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-1089-success.svg)](tests/)
 [![Python](https://img.shields.io/badge/Python-3.12+-3776AB.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![CI](https://github.com/dahai80/fusion-bench/actions/workflows/ci.yml/badge.svg)](https://github.com/dahai80/fusion-bench/actions/workflows/ci.yml)
@@ -484,6 +484,9 @@ scripts/release.sh
 
 ## Changelog
 
+### v0.4.57 (2026-12-02)
+
+- **Feat #111 — per-task engine-load telemetry in office-bench (variance forensics)**. Every core task row + tap record carries the engine load window sampled at task start (`engine_rss_gb` = gateway-exposed wired model memory, `engine_models_loaded`, `engine_queue_depth`; None when the engine does not expose them — telemetry never fails a task). `summary.json` gains per-run min/max; `ab-gate` reports print per-arm pre/post load ranges and emit a `load_warning` (gate warning, not hard fail) when arm load windows diverge by more than 4GB — co-tenant engine load is the dominant run-to-run variance source (skills#15 rounds). 8 new tests.
 ### v0.4.56 (2026-12-01)
 
 - **Feat #94 — weekly hard-case mining (fusion#17 flywheel consumption half)**. New `fusion_bench/mining/hardcase.py` + `fusion-bench mine --week N`: joins gw#755 gateway correlation rows (JSONL export) with fusion-code outcome events (`~/.fusion-code/outcomes/week-N.jsonl`) on `correlation_id`, ranks candidate hard cases by outcome severity (reverted 3 / edited_after_accept 2 / rejected 1) x transport anomaly (retries/timeouts/5xx), writes a triage queue with `triage_required: true, auto_promotion: false`. Local + read-only on both sources, zero LLM calls; zero-effect (empty queue, never an error) when capture is off or the week is empty. 5 tests.
