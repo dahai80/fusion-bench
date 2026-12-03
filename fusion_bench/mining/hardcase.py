@@ -65,6 +65,38 @@ def load_outcome_events(path: Path) -> list[dict]:
     return events
 
 
+def load_outcome_events_for_week(outcomes_dir: Path, week: int) -> list[dict]:
+    """Aggregate a week's outcome events. Two layouts exist in the wild:
+    legacy per-week exports (week-N.jsonl) and the daily captures fusion-code
+    writes since the consent layer went live (outcomes-YYYY-MM-DD.jsonl).
+    Daily files are filtered on the ISO week of each event's `ts` field so a
+    weekly mining pass stays read-only over both layouts."""
+    events = list(load_outcome_events(outcomes_dir / f"week-{week}.jsonl"))
+    daily = sorted(outcomes_dir.glob("outcomes-*.jsonl"))
+    if not daily:
+        return events
+    from datetime import date
+
+    kept = 0
+    seen_files = []
+    for path in daily:
+        for event in load_outcome_events(path):
+            ts = str(event.get("ts") or "")[:10]
+            try:
+                event_week = date.fromisoformat(ts).isocalendar().week
+            except ValueError:
+                logger.warning("outcome event with unparsable ts %r in %s", ts, path.name)
+                continue
+            if event_week == week:
+                events.append(event)
+                kept += 1
+        seen_files.append(path.name)
+    logger.info(
+        "scanned %d daily capture files (%s): %d events in week %d", len(daily), ", ".join(seen_files), kept, week
+    )
+    return events
+
+
 def load_gateway_rows(source: Path | None) -> list[dict]:
     """Read gateway correlation rows for the week. Source is a JSONL export
     written by the gw#755 admin API (the miner stays local/read-only — it
@@ -151,7 +183,7 @@ def run_mine(week: int, outcomes_dir: Path | None = None, gateway_export: Path |
     """One weekly mining pass. Both sources are read-only; empty sources
     produce a zero-candidate queue file, never an error (#94 acceptance)."""
     outcomes_dir = Path(os.path.expanduser(str(outcomes_dir or DEFAULT_OUTCOMES_DIR)))
-    events = load_outcome_events(outcomes_dir / f"week-{week}.jsonl")
+    events = load_outcome_events_for_week(outcomes_dir, week)
     rows = load_gateway_rows(gateway_export)
     candidates = mine_candidates(events, rows)
     out = Path(out) if out else Path(f"bench/mining/week-{week}/candidates.json")

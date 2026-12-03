@@ -65,3 +65,45 @@ class TestMineCandidates:
         queue = json.loads(out.read_text())
         assert queue["triage_required"] and not queue["auto_promotion"]
         assert queue["candidates"][0]["correlation_id"]
+
+
+class TestWeeklyAggregation:
+    def test_daily_capture_files_filtered_by_iso_week(self, tmp_path):
+        # fusion-code writes daily outcomes-YYYY-MM-DD.jsonl since the consent
+        # layer went live; the miner must aggregate them by ISO week of `ts`.
+        d = tmp_path / "outcomes"
+        d.mkdir()
+        (d / "outcomes-2026-12-02.jsonl").write_text(
+            json.dumps({"ts": "2026-12-02T19:42:04Z", "correlation_id": "c1", "outcome": "reverted"})
+            + "\n"
+            + json.dumps({"ts": "2026-11-25T10:00:00Z", "correlation_id": "c-old", "outcome": "reverted"})
+            + "\n"
+            + "not json\n"
+        )
+        (d / "outcomes-2026-11-24.jsonl").write_text(
+            json.dumps({"ts": "2026-11-24T10:00:00Z", "correlation_id": "c-w48", "outcome": "rejected"}) + "\n"
+        )
+        # ISO: 2026-12-02 -> week 49, 2026-11-24/25 -> week 48
+        w49 = hardcase.load_outcome_events_for_week(d, 49)
+        assert sorted(e["correlation_id"] for e in w49) == ["c1"]
+        w48 = hardcase.load_outcome_events_for_week(d, 48)
+        assert sorted(e["correlation_id"] for e in w48) == ["c-old", "c-w48"]
+
+    def test_legacy_week_file_still_loaded(self, tmp_path):
+        d = tmp_path / "outcomes"
+        d.mkdir()
+        (d / "week-49.jsonl").write_text(json.dumps({"correlation_id": "c-legacy", "outcome": "reverted"}) + "\n")
+        events = hardcase.load_outcome_events_for_week(d, 49)
+        assert [e["correlation_id"] for e in events] == ["c-legacy"]
+
+    def test_bad_ts_skipped_not_fatal(self, tmp_path):
+        d = tmp_path / "outcomes"
+        d.mkdir()
+        (d / "outcomes-2026-12-02.jsonl").write_text(
+            json.dumps({"ts": "not-a-date", "correlation_id": "c-bad"})
+            + "\n"
+            + json.dumps({"ts": "2026-12-03T08:00:00Z", "correlation_id": "c-ok"})
+            + "\n"
+        )
+        events = hardcase.load_outcome_events_for_week(d, 49)
+        assert [e["correlation_id"] for e in events] == ["c-ok"]
