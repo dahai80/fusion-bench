@@ -192,3 +192,101 @@ def _validate_pptx(path: Path, args: dict) -> tuple[float, str]:
     score, detail = _normalize(checks)
     logger.info("office_pptx validate score=%.1f file=%s detail=%s", score, path, detail)
     return score, detail
+
+
+def derived_checks(task_type: str, path: Path, args: dict) -> tuple[float, str]:
+    """Derived property checks (issue #114, arXiv 2612.02313): beyond the
+    single structural validator, reopen the produced file and assert
+    data-level properties computed from the task args — test-failure-style
+    feedback, predicted to help most on the hard band. Pure stdlib, bounded,
+    same (score, detail) contract as validate()."""
+    if task_type == "office_xlsx":
+        return _derived_xlsx(path, args)
+    if task_type in ("office_docx", "office_docx_infer"):
+        return _derived_docx(path, args)
+    if task_type == "office_pptx":
+        return _derived_pptx(path, args)
+    return 0.0, f"derived_checks: unknown task_type {task_type}"
+
+
+def _derived_xlsx(path: Path, args: dict) -> tuple[float, str]:
+    """Reopen each required sheet and require at least one non-empty cell —
+    a created-but-empty sheet passes the structural check but carries no data."""
+    required = [str(s) for s in (args.get("required_sheets") or [])]
+    checks: list[tuple[str, bool, str]] = []
+    try:
+        with zipfile.ZipFile(path) as zf:
+            wb = ET.fromstring(zf.read("xl/workbook.xml"))
+            sheets = {
+                sh.get("name", ""): sh.get(
+                    "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id", ""
+                )
+                for sh in wb.findall("m:sheets/m:sheet", {"m": _NS_MAIN})
+            }
+            for name in required:
+                target = _sheet_target(zf, name, sheets)
+                if target is None:
+                    checks.append((f"derived:data:{name}", False, "sheet part unresolved"))
+                    continue
+                root = ET.fromstring(zf.read(target))
+                filled = 0
+                for c in root.findall(".//m:c", {"m": _NS_MAIN}):
+                    v = c.find("m:v", {"m": _NS_MAIN})
+                    is_el = c.find("m:is", {"m": _NS_MAIN})
+                    if (v is not None and (v.text or "").strip()) or is_el is not None:
+                        filled += 1
+                checks.append((f"derived:data:{name}", filled > 0, f"{filled} non-empty cells"))
+    except (zipfile.BadZipFile, KeyError, OSError) as exc:
+        checks.append(("derived:open", False, f"not a readable xlsx: {exc}"))
+    return _normalize(checks)
+
+
+def _derived_docx(path: Path, args: dict) -> tuple[float, str]:
+    """Required sections must appear as standalone paragraphs carrying more
+    text than the query itself — a quoted-echo of the probe is not a section."""
+    required = [str(s) for s in (args.get("required_sections") or [])]
+    checks: list[tuple[str, bool, str]] = []
+    try:
+        with zipfile.ZipFile(path) as zf:
+            doc = ET.fromstring(zf.read("word/document.xml"))
+            paras = ["".join(t.text or "" for t in p.iter(f"{{{_NS_WML}}}t")) for p in doc.iter(f"{{{_NS_WML}}}p")]
+            for sec in required:
+                hit = any(sec.lower() in ptext.lower() and len(ptext.strip()) > len(sec) for ptext in paras)
+                checks.append((f"derived:section:{sec}", hit, f"{sec!r} not a substantive standalone paragraph"))
+    except (zipfile.BadZipFile, KeyError, OSError) as exc:
+        checks.append(("derived:open", False, f"not a readable docx: {exc}"))
+    return _normalize(checks)
+
+
+def _derived_pptx(path: Path, args: dict) -> tuple[float, str]:
+    """Required titles must land on distinct slides — all-titles-on-one-slide
+    passes the substring check but is not the asked deck structure."""
+    required_titles = [str(t) for t in (args.get("required_titles") or [])]
+    checks: list[tuple[str, bool, str]] = []
+    try:
+        with zipfile.ZipFile(path) as zf:
+            slides = sorted(n for n in zf.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n))
+            slide_texts = [
+                " ".join(
+                    el.text or ""
+                    for el in ET.fromstring(zf.read(name)).iter()
+                    if isinstance(el.tag, str) and el.tag.endswith("}t")
+                ).lower()
+                for name in slides
+            ]
+            for title in required_titles:
+                distinct = sum(1 for text in slide_texts if title.lower() in text)
+                checks.append((f"derived:slide:{title}", distinct >= 1, f"{title!r} on {distinct} slide(s)"))
+            multi = len(required_titles) > 1
+            if multi:
+                covered = sum(1 for text in slide_texts if any(title.lower() in text for title in required_titles))
+                checks.append(
+                    (
+                        "derived:spread",
+                        covered >= len(required_titles),
+                        f"{covered} slides cover {len(required_titles)} titles",
+                    )
+                )
+    except (zipfile.BadZipFile, KeyError, OSError) as exc:
+        checks.append(("derived:open", False, f"not a readable pptx: {exc}"))
+    return _normalize(checks)
