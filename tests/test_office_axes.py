@@ -8,8 +8,7 @@ import pytest
 
 from fusion_bench.office_bench.runner import _snapshot, grade_discovery, grade_fidelity
 from fusion_bench.office_bench.seedgen import root_python_available
-from fusion_bench.office_bench.tasks import CONTINUATION_PROBES, DISCOVERY_PROBES
-from fusion_bench.office_bench.tasks import OfficeTask
+from fusion_bench.office_bench.tasks import CONTINUATION_PROBES, DISCOVERY_PROBES, OfficeTask
 
 pytestmark = pytest.mark.skipif(not root_python_available(), reason="repo-root venv with office libs unavailable")
 
