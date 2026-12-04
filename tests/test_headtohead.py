@@ -169,3 +169,38 @@ class TestFairnessAssertions:
         recs = [json.loads(line) for line in patch_file.read_text().strip().splitlines()]
         assert [r["accepted"] for r in recs] == [True, False]
         assert [r["patch_produced"] for r in recs] == [True, False]
+
+    def test_ovo_lab_external_fixture_round_trip(self, tmp_path):
+        from pathlib import Path
+        from fusion_bench.headtohead.runner import mark_accepted
+
+        fixture_src = (
+            Path(__file__).resolve().parent.parent
+            / "benchmarks"
+            / "testsets"
+            / "ovo_lab_unaccepted_patch_sample.jsonl"
+        )
+        assert fixture_src.is_file()
+
+        # Before evaluator verdict, every row keeps accepted=None even when patch_produced=True.
+        initial = [json.loads(line) for line in fixture_src.read_text(encoding="utf-8").strip().splitlines()]
+        assert len(initial) == 3
+        assert [r["patch_produced"] for r in initial] == [True, True, False]
+        assert [r["accepted"] for r in initial] == [None, None, None]
+        assert all(bool(r["patch"]) == r["patch_produced"] for r in initial)
+
+        # Round-trip through mark_accepted preserves patch_produced and external provenance fields.
+        work_copy = tmp_path / fixture_src.name
+        work_copy.write_text(fixture_src.read_text(encoding="utf-8"), encoding="utf-8")
+        mark_accepted(
+            work_copy,
+            {
+                "ovo-synthetic__patch-accepted-001": True,
+                "ovo-synthetic__patch-rejected-002": False,
+            },
+        )
+        after = [json.loads(line) for line in work_copy.read_text(encoding="utf-8").strip().splitlines()]
+        assert [r["accepted"] for r in after] == [True, False, False]
+        assert [r["patch_produced"] for r in after] == [True, True, False]
+        assert all(r["generator"] == "ovo-lab/verifier-conformance" for r in after)
+        assert all(r["ovo_schema"] == "ovo.proof-bundle/1" for r in after)
