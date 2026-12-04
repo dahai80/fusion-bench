@@ -24,10 +24,20 @@ logger = logging.getLogger(__name__)
 
 # Op-type taxonomy over the 32 core tasks. Partition is asserted by tests.
 OFFICE_OP_TAXONOMY: dict[str, list[str]] = {
-    "xlsx-formula-existing": ["xlsx-total-formula", "xlsx-average-formula", "xlsx-count-formula", "xlsx-append-row-formula"],
+    "xlsx-formula-existing": [
+        "xlsx-total-formula",
+        "xlsx-average-formula",
+        "xlsx-count-formula",
+        "xlsx-append-row-formula",
+    ],
     "xlsx-formula-strict-create": ["xlsx-strict-formula", "xlsx-labels-only-strict"],
     "xlsx-create-formula": ["xlsx-two-sheets-formulas", "xlsx-quarter-workbook"],
-    "xlsx-structure": ["xlsx-rename-sheet", "xlsx-add-summary-sheet", "xlsx-copy-structure", "xlsx-new-workbook-two-sheets"],
+    "xlsx-structure": [
+        "xlsx-rename-sheet",
+        "xlsx-add-summary-sheet",
+        "xlsx-copy-structure",
+        "xlsx-new-workbook-two-sheets",
+    ],
     "docx-append-existing": [
         "docx-add-section",
         "docx-append-summary",
@@ -77,5 +87,11 @@ def select_subset(name: str) -> list[OfficeTask]:
     uncovered = set(OFFICE_OP_TAXONOMY) - covered
     if uncovered:
         logger.warning("subset %s leaves categories without coverage: %s", name, sorted(uncovered))
-    logger.info("subset %s: %d tasks, %d/%d taxonomy categories covered", name, len(tasks), len(covered), len(OFFICE_OP_TAXONOMY))
+    logger.info(
+        "subset %s: %d tasks, %d/%d taxonomy categories covered",
+        name,
+        len(tasks),
+        len(covered),
+        len(OFFICE_OP_TAXONOMY),
+    )
     return tasks
