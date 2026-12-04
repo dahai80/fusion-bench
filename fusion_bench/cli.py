@@ -235,6 +235,11 @@ def main():
         help="Derived property checks (issue #114): reopen-and-diff assertions computed from task args, failures feed the #83 bounded feedback round (default off)",
     )
     ob_parser.add_argument(
+        "--subset",
+        default="",
+        help="Checked-in reduced task subset (issue #119), e.g. reduced-v1 (10 tasks, one per op-type category; Spearman 0.924 vs full suite)",
+    )
+    ob_parser.add_argument(
         "--skill-file",
         default="",
         help="Path to a SKILL.md to inject as the candidate arm (fusion-skills#15 A/B)",
@@ -1097,7 +1102,7 @@ async def cmd_office_bench(args):
     mlx_url = args.mlx_url or ("http://127.0.0.1:11434/v1" if args.direct_engine else "http://127.0.0.1:11432/v1")
     out = Path(args.out) if args.out else Path("benchmarks") / "results" / "office-bench"
     print(
-        f"Office-bench: model={args.model} mlx={mlx_url} babysit={args.babysit_engine} repeat={args.repeat} out={out}"
+        f"Office-bench: model={args.model} mlx={mlx_url} babysit={args.babysit_engine} repeat={args.repeat} subset={getattr(args, 'subset', '') or '-'} out={out}"
     )
     skill_prompt = ""
     if getattr(args, "skill_file", ""):
@@ -1117,6 +1122,7 @@ async def cmd_office_bench(args):
         tool_hint_fails=getattr(args, "tool_hint_fails", 0),
         best_of_n=getattr(args, "best_of_n", 0),
         derived_checks_enabled=bool(getattr(args, "derived_checks", False)),
+        subset=getattr(args, "subset", ""),
     )
     arm = summary["arms"]["fusion-harness"]
     print(

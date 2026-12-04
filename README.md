@@ -23,7 +23,7 @@ source_of_truth:
 
 Run, benchmark, and auto-tune AI models on Apple Silicon — entirely local, no cloud, no data leaving your device.
 
-[![Tests](https://img.shields.io/badge/Tests-1097-success.svg)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-1106-success.svg)](tests/)
 [![Python](https://img.shields.io/badge/Python-3.12+-3776AB.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![CI](https://github.com/dahai80/fusion-bench/actions/workflows/ci.yml/badge.svg)](https://github.com/dahai80/fusion-bench/actions/workflows/ci.yml)
@@ -483,6 +483,10 @@ scripts/release.sh
 [Apache License 2.0](LICENSE)
 
 ## Changelog
+
+### v0.4.59 (2026-12-04)
+
+- **Feat #119 — taxonomy-guided reduced office-bench subset**. `office-bench --subset reduced-v1`: 10 tasks (one per op-type category, 10 categories partitioning the 32 core tasks) at ~1/3 engine cost. Selection offline over historical logs (local 4B full-32 run + ab2 round-2 arms; most-representative difficulty per category, deterministic tie-break); validated by Spearman rank correlation of subset-vs-full mean across 11 historical arms: rho 0.924 (p < 0.001), ab3-only holdout rho 0.883 (p = 0.020); all 10 categories keep coverage. Validation table in `benchmarks/results/office-bench/reduced-subset-validation.md`. 9 new tests (1106 collected).
 
 ### v0.4.58 (2026-12-02)
 
