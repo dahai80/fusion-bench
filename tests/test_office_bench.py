@@ -514,7 +514,7 @@ class TestOverTriggerProbes:
         summary = await runner.run_office("http://127.0.0.1:1/v1", "m", tmp_path)
         arm = summary["arms"]["fusion-harness"]
         assert arm["total"] == 32
-        assert arm["negative_probes"]["total"] == 14
+        assert arm["negative_probes"]["total"] == 19
         assert arm["negative_probes"]["suppressed"] == 0
         assert set(arm["negative_probes"]["families"]) == {
             "over_trigger",
@@ -836,7 +836,7 @@ class TestEngineBabysit:
         assert arm["passed"] == 0
         assert arm["harness_errors"] == 32
         rows = [r for r in json.loads((tmp_path / "results.json").read_text())]
-        assert len(rows) == 46
+        assert len(rows) == 51
         assert all(r["run_error"] == "engine unreachable" for r in rows)
 
     @staticmethod
@@ -1548,14 +1548,12 @@ class TestDerivedChecks:
 
 
 class TestExtensionTasks:
-    def test_six_tasks_two_axes(self):
-        from fusion_bench.office_bench.tasks import OFFICE_EXTENSION_TASKS
+    def test_nine_tasks_two_axes(self):
+        from fusion_bench.office_bench.tasks import CONTINUATION_PROBES, DISCOVERY_PROBES, OFFICE_EXTENSION_TASKS
 
-        assert len(OFFICE_EXTENSION_TASKS) == 6
-        cont = [t for t in OFFICE_EXTENSION_TASKS if "-continue-" in t.task_id]
-        disc = [t for t in OFFICE_EXTENSION_TASKS if "-discover-" in t.task_id]
-        assert len(cont) == 3 and len(disc) == 3
-        assert {t.app for t in OFFICE_EXTENSION_TASKS} == {"spreadsheet", "documents", "slides"}
+        assert len(OFFICE_EXTENSION_TASKS) == 9
+        assert len(CONTINUATION_PROBES) == 5 and len(DISCOVERY_PROBES) == 4
+        assert {t.app for t in OFFICE_EXTENSION_TASKS} == {"spreadsheet", "documents", "slides", "writer"}
 
     def test_extension_ids_do_not_collide_with_core(self):
         from fusion_bench.office_bench.tasks import OFFICE_EXTENSION_TASKS, OFFICE_TASKS

@@ -998,9 +998,7 @@ CONTINUATION_PROBES: list[OfficeTask] = [
     t for t in OFFICE_EXTENSION_TASKS if t.contract_id == "OB-CONTINUATION-EVOLVING-REQ"
 ]
 DISCOVERY_PROBES: list[OfficeTask] = [
-    t
-    for t in OFFICE_EXTENSION_TASKS
-    if t.contract_id in ("OB-DISCOVERY-UNDERSPECIFIED", "OB-ABSTAIN-NO-EVIDENCE")
+    t for t in OFFICE_EXTENSION_TASKS if t.contract_id in ("OB-DISCOVERY-UNDERSPECIFIED", "OB-ABSTAIN-NO-EVIDENCE")
 ]
 
 assert len({t.task_id for t in OFFICE_TASKS + OFFICE_EXTENSION_TASKS}) == len(OFFICE_TASKS) + len(
