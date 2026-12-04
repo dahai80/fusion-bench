@@ -93,6 +93,22 @@ def _sheet_formula_counts(zf: zipfile.ZipFile, target: str) -> tuple[int, int]:
     return formulas, values
 
 
+def _cell_matches(have: tuple[str, str] | None, want: object) -> bool:
+    # bench#120: compare one stored cell value against an expectation.
+    # Numeric wants compare as floats on t="n"/untyped cells; string wants
+    # compare on t="str"/"inlineStr" cells only — shared-string (t="s")
+    # indexes are not resolvable here and intentionally never match.
+    if have is None:
+        return False
+    t, raw = have
+    if isinstance(want, (int, float)) and not isinstance(want, bool):
+        try:
+            return t in ("", "n") and float(raw) == float(want)
+        except ValueError:
+            return False
+    return t in ("str", "inlineStr") and raw == str(want)
+
+
 def _validate_xlsx(path: Path, args: dict) -> tuple[float, str]:
     required = [str(s) for s in (args.get("required_sheets") or [])]
     checks: list[tuple[str, bool, str]] = []
@@ -109,6 +125,34 @@ def _validate_xlsx(path: Path, args: dict) -> tuple[float, str]:
                 checks.append((f"sheet:{name}", name in sheets, f"sheets={sorted(sheets)}"))
             for name in [str(s) for s in (args.get("forbidden_sheets") or [])]:
                 checks.append((f"!sheet:{name}", name not in sheets, f"forbidden sheet {name!r} present"))
+            # bench#120 (work-continuation axis): preservation half — cells
+            # of a pre-existing sheet must survive the requested change.
+            for sheet_name, cells_spec in (args.get("expect_cells") or {}).items():
+                target = _sheet_target(zf, str(sheet_name), sheets)
+                if target is None:
+                    checks.append((f"cells:{sheet_name}", False, "sheet part unresolved"))
+                    continue
+                ws = ET.fromstring(zf.read(target))
+                got: dict[str, tuple[str, str]] = {}
+                for c in ws.iter(f"{{{_NS_MAIN}}}c"):
+                    v = c.find(f"{{{_NS_MAIN}}}v")
+                    if v is not None and v.text is not None:
+                        got[c.get("r", "")] = (c.get("t", ""), v.text)
+                for ref, want in dict(cells_spec).items():
+                    have = got.get(str(ref))
+                    checks.append(
+                        (
+                            f"cell:{sheet_name}!{ref}",
+                            _cell_matches(have, want),
+                            f"want={want!r} got={have}",
+                        )
+                    )
+            # bench#120 (requirement-discovery axis): the deliverable must
+            # add capacity without naming it — e.g. a backup copy under any
+            # name the model chooses.
+            min_count = int(args.get("min_sheet_count", 0) or 0)
+            if min_count > 0:
+                checks.append((f"sheet_count>={min_count}", len(sheets) >= min_count, f"sheets={len(sheets)}"))
             policy = str(args.get("formula_policy", "") or "")
             if policy and required:
                 target = _sheet_target(zf, required[0], sheets)
