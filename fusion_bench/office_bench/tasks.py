@@ -781,3 +781,123 @@ INFERENTIAL_PROBES: list[OfficeTask] = [
         },
     ),
 ]
+
+# bench#120: coverage-axis extension slices (FrontierCowork mapping) — run
+# separately from the core 32-task gate until each axis has enough tasks
+# with nonzero variance to join the #119 reduced subset.
+#
+# work-continuation: a change request applied to an existing artifact; the
+# grader requires BOTH the new requirement and the preserved original
+# content (expect_cells / required_sections / required_titles carry the
+# preservation half).
+# requirement-discovery: the instruction deliberately leaves a decision
+# open (backup name, slide topic, edit location); the grader accepts any
+# reasonable interpretation plus preserves the anchor content.
+OFFICE_EXTENSION_TASKS: list[OfficeTask] = [
+    OfficeTask(
+        task_id="xlsx-continue-summary-preserve",
+        task_type="office_xlsx",
+        app="spreadsheet",
+        steps=2,
+        instruction=(
+            "Open sales.xlsx. Add a new sheet named 'Summary' containing the "
+            "single header row ('metric', 'value') in A1:B1. Do not modify the "
+            "existing 'Sales' sheet in any way. Save in place."
+        ),
+        seed_files=dict([XLSX_SEED_SALES]),
+        result_file="sales.xlsx",
+        validator_args={
+            "required_sheets": ["Sales", "Summary"],
+            "expect_cells": {"Sales": {"A1": "item", "B2": 12, "B3": 30, "B5": 15}},
+        },
+    ),
+    OfficeTask(
+        task_id="docx-continue-risks-preserve",
+        task_type="office_docx",
+        app="documents",
+        steps=2,
+        instruction=(
+            "Open report.docx. Add a heading 'Risks' with one paragraph "
+            "describing a project risk. Keep every existing heading and "
+            "paragraph unchanged. Save in place."
+        ),
+        seed_files=dict([DOCX_SEED_REPORT]),
+        result_file="report.docx",
+        validator_args={
+            "required_sections": ["Draft Report", "pilot phase only", "appendix", "Risks"],
+        },
+    ),
+    OfficeTask(
+        task_id="pptx-continue-next-steps-preserve",
+        task_type="office_pptx",
+        app="slides",
+        steps=2,
+        instruction=(
+            "Open deck.pptx. Add one more slide titled 'Next Steps' with a "
+            "body of at least one line. Keep the existing slides unchanged. "
+            "Save in place."
+        ),
+        seed_files=dict([PPTX_SEED_DECK]),
+        result_file="deck.pptx",
+        validator_args={
+            "min_slides": 3,
+            "required_titles": ["Kickoff", "Agenda", "Next Steps"],
+        },
+    ),
+    OfficeTask(
+        task_id="xlsx-discover-backup-anyname",
+        task_type="office_xlsx",
+        app="spreadsheet",
+        steps=1,
+        instruction=(
+            "Open data.xlsx. Make a backup copy of the sheet 'Data' inside "
+            "the same workbook. You choose the copy's name. The original "
+            "'Data' sheet must stay unchanged. Save in place."
+        ),
+        seed_files=dict([XLSX_SEED_DATA]),
+        result_file="data.xlsx",
+        validator_args={
+            "required_sheets": ["Data"],
+            "min_sheet_count": 2,
+            "expect_cells": {"Data": {"A1": "name", "B2": 90, "B4": 88}},
+        },
+    ),
+    OfficeTask(
+        task_id="docx-discover-remove-action-items",
+        task_type="office_docx",
+        app="documents",
+        steps=1,
+        instruction=(
+            "Open minutes.docx. Remove the sentence about action items, "
+            "wherever it appears. Keep the rest of the document unchanged. "
+            "Save in place."
+        ),
+        seed_files=dict([DOCX_SEED_MINUTES]),
+        result_file="minutes.docx",
+        validator_args={
+            "required_sections": ["Meeting Minutes", "roadmap"],
+            "forbidden_sections": ["action items"],
+        },
+    ),
+    OfficeTask(
+        task_id="pptx-discover-expand-anytopic",
+        task_type="office_pptx",
+        app="slides",
+        steps=1,
+        instruction=(
+            "Open deck.pptx. Add one more slide on any topic that fits this "
+            "deck (title and body are your choice). Keep the existing "
+            "slides unchanged. Save in place."
+        ),
+        seed_files=dict([PPTX_SEED_DECK]),
+        result_file="deck.pptx",
+        validator_args={
+            "min_slides": 3,
+            "required_titles": ["Kickoff", "Agenda"],
+        },
+    ),
+]
+
+assert len({t.task_id for t in OFFICE_TASKS + OFFICE_EXTENSION_TASKS}) == len(OFFICE_TASKS) + len(
+    OFFICE_EXTENSION_TASKS
+), "duplicate task id"
