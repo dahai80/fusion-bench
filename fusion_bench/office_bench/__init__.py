@@ -7,10 +7,11 @@ runner emitting a fusion-eval-compatible summary.json.
 """
 
 from .runner import run_office
-from .tasks import OFFICE_TASKS, OfficeTask
+from .tasks import OFFICE_EXTENSION_TASKS, OFFICE_TASKS, OfficeTask
 from .validators import validate
 
 __all__ = [
+    "OFFICE_EXTENSION_TASKS",
     "OFFICE_TASKS",
     "OfficeTask",
     "validate",

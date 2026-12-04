@@ -22,7 +22,12 @@ NS_MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 NS_REL_DOC = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 
 
-def _xlsx_bytes(sheets: dict[str, str], formula_cells: int = 0, const_cells: int = 0) -> bytes:
+def _xlsx_bytes(
+    sheets: dict[str, str],
+    formula_cells: int = 0,
+    const_cells: int = 0,
+    cell_values: dict[str, object] | None = None,
+) -> bytes:
     buf = __import__("io").BytesIO()
     sheet_names = list(sheets)
     wb_sheets = "".join(f'<sheet name="{n}" sheetId="{i + 1}" r:id="rId{i + 1}"/>' for i, n in enumerate(sheet_names))
@@ -49,9 +54,15 @@ def _xlsx_bytes(sheets: dict[str, str], formula_cells: int = 0, const_cells: int
                 for r in range(max(formula_cells, 1))
             )
             consts = "".join('<c r="C1" t="n"><v>42</v></c>' for _ in range(const_cells))
+            extra = "".join(
+                f'<c r="{ref}" t="n"><v>{val}</v></c>'
+                if isinstance(val, (int, float))
+                else f'<c r="{ref}" t="str"><v>{val}</v></c>'
+                for ref, val in (cell_values or {}).items()
+            )
             zf.writestr(
                 f"xl/worksheets/sheet{i + 1}.xml",
-                f'<worksheet xmlns="{NS_MAIN}"><sheetData>{cells}{consts}</sheetData></worksheet>',
+                f'<worksheet xmlns="{NS_MAIN}"><sheetData>{cells}{consts}{extra}</sheetData></worksheet>',
             )
     return buf.getvalue()
 
@@ -105,6 +116,38 @@ class TestValidators:
         score, detail = validate("office_xlsx", p, {"required_sheets": ["Budget"], "formula_policy": "strict"})
         assert score == 0.0
         assert "constant_numeric=1" in detail
+
+    def test_xlsx_expect_cells_pass_and_fail(self, tmp_path: Path):
+        p = tmp_path / "a.xlsx"
+        p.write_bytes(_xlsx_bytes({"Sales": "rId1"}, cell_values={"A1": "item", "B2": 12}))
+        score, _ = validate(
+            "office_xlsx", p, {"required_sheets": ["Sales"], "expect_cells": {"Sales": {"A1": "item", "B2": 12}}}
+        )
+        assert score == 1.0
+        score, detail = validate(
+            "office_xlsx", p, {"required_sheets": ["Sales"], "expect_cells": {"Sales": {"B2": 13}}}
+        )
+        assert score == 0.0
+        assert "cell:Sales!B2" in detail
+
+    def test_xlsx_expect_cells_missing_cell(self, tmp_path: Path):
+        p = tmp_path / "a.xlsx"
+        p.write_bytes(_xlsx_bytes({"Sales": "rId1"}))
+        score, detail = validate(
+            "office_xlsx", p, {"required_sheets": ["Sales"], "expect_cells": {"Sales": {"B2": 12}}}
+        )
+        assert score == 0.0
+        assert "got=None" in detail
+
+    def test_xlsx_min_sheet_count(self, tmp_path: Path):
+        p = tmp_path / "a.xlsx"
+        p.write_bytes(_xlsx_bytes({"Data": "rId1"}))
+        score, _ = validate("office_xlsx", p, {"required_sheets": ["Data"], "min_sheet_count": 2})
+        assert score == 0.0
+        p2 = tmp_path / "b.xlsx"
+        p2.write_bytes(_xlsx_bytes({"Data": "rId1", "Backup": "rId2"}))
+        score, _ = validate("office_xlsx", p2, {"required_sheets": ["Data"], "min_sheet_count": 2})
+        assert score == 1.0
 
     def test_xlsx_not_a_zip(self, tmp_path: Path):
         p = tmp_path / "a.xlsx"
@@ -1500,3 +1543,26 @@ class TestDerivedChecks:
         args = {"required_titles": ["Q1 Roadmap", "Q2 Plan"]}
         score, detail = derived_checks("office_pptx", p, args)
         assert score == 0.0 and "Q2 Plan" in detail
+
+
+class TestExtensionTasks:
+    def test_six_tasks_two_axes(self):
+        from fusion_bench.office_bench.tasks import OFFICE_EXTENSION_TASKS
+
+        assert len(OFFICE_EXTENSION_TASKS) == 6
+        cont = [t for t in OFFICE_EXTENSION_TASKS if "-continue-" in t.task_id]
+        disc = [t for t in OFFICE_EXTENSION_TASKS if "-discover-" in t.task_id]
+        assert len(cont) == 3 and len(disc) == 3
+        assert {t.app for t in OFFICE_EXTENSION_TASKS} == {"spreadsheet", "documents", "slides"}
+
+    def test_extension_ids_do_not_collide_with_core(self):
+        from fusion_bench.office_bench.tasks import OFFICE_EXTENSION_TASKS, OFFICE_TASKS
+
+        core = {t.task_id for t in OFFICE_TASKS}
+        ext = {t.task_id for t in OFFICE_EXTENSION_TASKS}
+        assert not core & ext
+
+    def test_core_gate_unchanged(self):
+        # bench#120: extension slices run separately until each axis has
+        # enough nonzero-variance tasks to join the #119 reduced subset.
+        assert len(OFFICE_TASKS) == 32
