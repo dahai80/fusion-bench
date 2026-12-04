@@ -479,6 +479,7 @@ async def run_office(
     tool_hint_fails: int = 0,
     best_of_n: int = 0,
     derived_checks_enabled: bool = False,
+    subset: str = "",
 ) -> dict:
     # Candidate-skill injection (fusion-bench#71, fusion-skills#15): the
     # experiment arm, not a harness builtin — harness_injection_audit()
@@ -488,6 +489,14 @@ async def run_office(
     # one app type and/or the first N tasks. Probe families always run in
     # full — the G1 mutation gate needs them regardless of slice size.
     core_tasks = _select_core_tasks(only_type)
+    # Checked-in reduced subsets (issue #119): --subset reduced-v1 runs the
+    # taxonomy-guided 10-task slice; combines with --limit but not validated
+    # together with --only-type (subset wins, logged loudly).
+    if subset:
+        from .subsets import select_subset
+
+        core_tasks = select_subset(subset)
+        logger.info("reduced subset %r replaces the core task slice: %d tasks", subset, len(core_tasks))
     if limit and limit > 0:
         core_tasks = core_tasks[:limit]
     if only_type or limit:
