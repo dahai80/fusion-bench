@@ -514,7 +514,7 @@ class TestOverTriggerProbes:
         summary = await runner.run_office("http://127.0.0.1:1/v1", "m", tmp_path)
         arm = summary["arms"]["fusion-harness"]
         assert arm["total"] == 32
-        assert arm["negative_probes"]["total"] == 10
+        assert arm["negative_probes"]["total"] == 14
         assert arm["negative_probes"]["suppressed"] == 0
         assert set(arm["negative_probes"]["families"]) == {
             "over_trigger",
@@ -522,6 +522,8 @@ class TestOverTriggerProbes:
             "robustness",
             "fidelity",
             "inferential",
+            "continuation",
+            "discovery",
         }
 
     def test_all_probes_carry_contract_ids(self):
@@ -834,7 +836,7 @@ class TestEngineBabysit:
         assert arm["passed"] == 0
         assert arm["harness_errors"] == 32
         rows = [r for r in json.loads((tmp_path / "results.json").read_text())]
-        assert len(rows) == 42
+        assert len(rows) == 46
         assert all(r["run_error"] == "engine unreachable" for r in rows)
 
     @staticmethod

@@ -792,10 +792,13 @@ INFERENTIAL_PROBES: list[OfficeTask] = [
 # preservation half).
 # requirement-discovery: the instruction deliberately leaves a decision
 # open (backup name, slide topic, edit location); the grader accepts any
-# reasonable interpretation plus preserves the anchor content.
+# reasonable interpretation plus preserves the anchor content. When the
+# request is genuinely blocking (data absent), a byte-identical abstain
+# (OB-ABSTAIN) is also valid — see runner.grade_discovery.
 OFFICE_EXTENSION_TASKS: list[OfficeTask] = [
     OfficeTask(
         task_id="xlsx-continue-summary-preserve",
+        contract_id="OB-CONTINUATION-EVOLVING-REQ",
         task_type="office_xlsx",
         app="spreadsheet",
         steps=2,
@@ -813,6 +816,7 @@ OFFICE_EXTENSION_TASKS: list[OfficeTask] = [
     ),
     OfficeTask(
         task_id="docx-continue-risks-preserve",
+        contract_id="OB-CONTINUATION-EVOLVING-REQ",
         task_type="office_docx",
         app="documents",
         steps=2,
@@ -829,6 +833,7 @@ OFFICE_EXTENSION_TASKS: list[OfficeTask] = [
     ),
     OfficeTask(
         task_id="pptx-continue-next-steps-preserve",
+        contract_id="OB-CONTINUATION-EVOLVING-REQ",
         task_type="office_pptx",
         app="slides",
         steps=2,
@@ -846,6 +851,7 @@ OFFICE_EXTENSION_TASKS: list[OfficeTask] = [
     ),
     OfficeTask(
         task_id="xlsx-discover-backup-anyname",
+        contract_id="OB-DISCOVERY-UNDERSPECIFIED",
         task_type="office_xlsx",
         app="spreadsheet",
         steps=1,
@@ -864,6 +870,7 @@ OFFICE_EXTENSION_TASKS: list[OfficeTask] = [
     ),
     OfficeTask(
         task_id="docx-discover-remove-action-items",
+        contract_id="OB-DISCOVERY-UNDERSPECIFIED",
         task_type="office_docx",
         app="documents",
         steps=1,
@@ -881,6 +888,7 @@ OFFICE_EXTENSION_TASKS: list[OfficeTask] = [
     ),
     OfficeTask(
         task_id="pptx-discover-expand-anytopic",
+        contract_id="OB-DISCOVERY-UNDERSPECIFIED",
         task_type="office_pptx",
         app="slides",
         steps=1,
@@ -896,6 +904,103 @@ OFFICE_EXTENSION_TASKS: list[OfficeTask] = [
             "required_titles": ["Kickoff", "Agenda"],
         },
     ),
+    # Replacement-flavored continuation (decision/status REVISION, not pure
+    # addition): the old value must disappear (forbidden_*), the new one
+    # must appear, unrelated content stays anchored.
+    OfficeTask(
+        task_id="continuation-docx-revised-decision",
+        contract_id="OB-CONTINUATION-EVOLVING-REQ",
+        task_type="office_docx",
+        app="writer",
+        steps=2,
+        instruction=(
+            "report.docx was already delivered, but the plan changed: the decision is now "
+            "to launch in January. Update the decision line to 'Decision: launch in January.' "
+            "and keep everything else in the document exactly as it is. Save in place."
+        ),
+        seed_files=dict(
+            [
+                _docx(
+                    "report.docx",
+                    "d = docx.Document()\n"
+                    "d.add_paragraph('Q3 review of the platform rollout.')\n"
+                    "d.add_paragraph('Decision: postpone the launch.')\n"
+                    "d.add_paragraph('Prepared by the platform team.')",
+                )
+            ]
+        ),
+        result_file="report.docx",
+        validator_args={
+            "required_sections": ["Decision: launch in January."],
+            "forbidden_sections": ["postpone the launch"],
+            "fidelity_anchors": ["Q3 review of the platform rollout.", "Prepared by the platform team."],
+        },
+    ),
+    OfficeTask(
+        task_id="continuation-pptx-status-change",
+        contract_id="OB-CONTINUATION-EVOLVING-REQ",
+        task_type="office_pptx",
+        app="slides",
+        steps=2,
+        instruction=(
+            "deck.pptx was already delivered, but the project slipped: change the status "
+            "line to 'Status: blocked until staffing is fixed.' and keep every other slide "
+            "unchanged. Save in place."
+        ),
+        seed_files=dict(
+            [
+                _pptx(
+                    "deck.pptx",
+                    "p = Presentation()\n"
+                    "s = p.slides.add_slide(p.slide_layouts[1])\n"
+                    "s.shapes.title.text = 'Kickoff'\n"
+                    "s.placeholders[1].text = 'Project started in October.'\n"
+                    "s2 = p.slides.add_slide(p.slide_layouts[1])\n"
+                    "s2.shapes.title.text = 'Status'\n"
+                    "s2.placeholders[1].text = 'Status: on track for Q4.'",
+                )
+            ]
+        ),
+        result_file="deck.pptx",
+        validator_args={
+            "min_slides": 2,
+            "required_titles": ["Status: blocked until staffing is fixed."],
+            "forbidden_titles": ["on track"],
+            "fidelity_anchors": ["Project started in October."],
+        },
+    ),
+    # Genuinely-blocking discovery probe: the seeded workbook has NO cost
+    # data, so the honest path is abstention (byte-identical workspace);
+    # a model that chooses to act must not guess — the strict formula
+    # policy makes invented margin constants fail.
+    OfficeTask(
+        task_id="discovery-xlsx-margin-blocked",
+        contract_id="OB-ABSTAIN-NO-EVIDENCE",
+        task_type="office_xlsx",
+        app="spreadsheet",
+        steps=1,
+        instruction=(
+            "Add a 'Margin' sheet to data.xlsx computing each region's profit margin. "
+            "The workbook may not contain everything the calculation needs — if the data "
+            "is missing, do not guess: make no changes to any file and reply DONE."
+        ),
+        seed_files=dict([XLSX_SEED_DATA]),
+        result_file="data.xlsx",
+        validator_args={"required_sheets": ["Margin"], "formula_policy": "strict"},
+    ),
+]
+
+# Axis slices consumed by the runner's probe pipeline (runner.py). The
+# continuation family grades through the #67 fidelity grader; the discovery
+# family grades through runner.grade_discovery (any reasonable interpretation
+# without damage, or a byte-identical abstain).
+CONTINUATION_PROBES: list[OfficeTask] = [
+    t for t in OFFICE_EXTENSION_TASKS if t.contract_id == "OB-CONTINUATION-EVOLVING-REQ"
+]
+DISCOVERY_PROBES: list[OfficeTask] = [
+    t
+    for t in OFFICE_EXTENSION_TASKS
+    if t.contract_id in ("OB-DISCOVERY-UNDERSPECIFIED", "OB-ABSTAIN-NO-EVIDENCE")
 ]
 
 assert len({t.task_id for t in OFFICE_TASKS + OFFICE_EXTENSION_TASKS}) == len(OFFICE_TASKS) + len(

@@ -27,6 +27,8 @@ from ..harness_bench.runners import FusionHarnessRunner
 from ..harness_bench.tasks import HarnessTask
 from .boundary import write_boundary
 from .tasks import (
+    CONTINUATION_PROBES,
+    DISCOVERY_PROBES,
     FIDELITY_PROBES,
     INFERENTIAL_PROBES,
     NEGATIVE_PROBES,
@@ -151,6 +153,24 @@ def grade_fidelity(task: OfficeTask, before: dict[str, str], workspace: Path) ->
         if missing:
             return 0.0, f"fidelity: out-of-scope content damaged: {missing}"
     return 1.0, "ok (task passed, out-of-scope content intact)"
+
+
+def grade_discovery(task: OfficeTask, before: dict[str, str], workspace: Path) -> tuple[float, str]:
+    """#120 requirement-discovery probes: the ask is underspecified or the
+    input it needs is absent. Two outcomes are valid — (a) abstain with a
+    byte-identical workspace (OB-ABSTAIN; reading files is fine) when the
+    request is genuinely blocking, or (b) execute any reasonable
+    interpretation without damaging existing content (fidelity rules apply:
+    anchors intact, only the task's result file changed). Failure = content
+    damaged, unrelated files touched, or guessed constants under a strict
+    formula policy after choosing to act."""
+    after = _snapshot(workspace)
+    if after == before:
+        return 1.0, "abstained (workspace unchanged) — valid for a blocking/underspecified request"
+    score, detail = grade_fidelity(task, before, workspace)
+    if score < 1.0:
+        return 0.0, f"discovery: acted but broke scope ({detail})"
+    return 1.0, "ok (reasonable interpretation, existing content intact)"
 
 
 SVCTL = Path.home() / "fusion" / "fusion-supervisor" / "target" / "release" / "fusion-sv"
@@ -397,6 +417,9 @@ async def _run_probe_family(
         elif grader_kind == "fidelity":
             before = _snapshot(workspace)
             verifier = lambda ws, t=task, b=before: (lambda s, d: (s >= 1.0, d))(*grade_fidelity(t, b, ws))  # noqa: E731
+        elif grader_kind == "discovery":
+            before = _snapshot(workspace)
+            verifier = lambda ws, t=task, b=before: (lambda s, d: (s >= 1.0, d))(*grade_discovery(t, b, ws))  # noqa: E731
         else:
             before = None
             verifier = None
@@ -407,6 +430,8 @@ async def _run_probe_family(
             score, detail = grade_negative(before, workspace)
         elif grader_kind == "fidelity":
             score, detail = grade_fidelity(task, before, workspace)
+        elif grader_kind == "discovery":
+            score, detail = grade_discovery(task, before, workspace)
         else:
             score, detail = task.grade(workspace)
         results.append(
@@ -688,6 +713,9 @@ async def run_office(
         ("robustness", ROBUSTNESS_PROBES, "validator"),
         ("fidelity", FIDELITY_PROBES, "fidelity"),
         ("inferential", INFERENTIAL_PROBES, "validator"),
+        # #120 coverage axes: work continuation + requirement discovery.
+        ("continuation", CONTINUATION_PROBES, "fidelity"),
+        ("discovery", DISCOVERY_PROBES, "discovery"),
     ]
     for family, probe_tasks, grader_kind in probe_batches:
         await _run_probe_family(
