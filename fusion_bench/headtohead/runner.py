@@ -25,27 +25,6 @@ logger = logging.getLogger(__name__)
 AGENT_TIMEOUT_S = 3600
 MANIFEST_NAME = "swebench-lite-50.json"
 
-# "-"-prefixed entries are removed from the inherited environment by
-# run_agent. The cc arm must not leak the interactive shell's model routing
-# (ANTHROPIC_BASE_URL / DEFAULT_*_MODEL pointing at a local gateway) into the
-# scored run — live repro: claude exited 1 with glm-5[1m] unrecognized_model.
-CC_ENV_STRIP = {
-    "-ANTHROPIC_BASE_URL": "",
-    "-ANTHROPIC_AUTH_TOKEN": "",
-    "-ANTHROPIC_API_KEY": "",
-    "-ANTHROPIC_MODEL": "",
-    "-ANTHROPIC_DEFAULT_OPUS_MODEL": "",
-    "-ANTHROPIC_DEFAULT_SONNET_MODEL": "",
-    "-ANTHROPIC_DEFAULT_HAIKU_MODEL": "",
-    "-ANTHROPIC_SMALL_FAST_MODEL": "",
-    "-ANTHROPIC_DEFAULT_OPUS_MODEL_ID": "",
-    "-ANTHROPIC_DEFAULT_SONNET_MODEL_ID": "",
-    "-ANTHROPIC_DEFAULT_HAIKU_MODEL_ID": "",
-    "-CLAUDE_CODE_SUBAGENT_MODEL": "",
-    "-CLAUDE_CODE_MAX_OUTPUT_TOKENS": "",
-    "-CLAUDE_CODE_EFFORT": "",
-}
-
 
 def weekly_slice(instances: list[dict], week: int, limit: int) -> list[dict]:
     """Deterministic weekly task slice (issue #91 scope: 10 real tasks/week).
@@ -118,9 +97,6 @@ def generate_arm_patches(
     from fusion_eval.arms import arm_env
 
     cmd, env_over = arm_env(arm)
-    if arm == "cc":
-        env_over = dict(env_over)
-        env_over.update(CC_ENV_STRIP)
     generator = AgenticGenerator(model="headtohead", base_url="unused", workdir=workdir / arm / "workspaces")
     # Resume support: flush each record as it completes so a crash in a later
     # instance does not discard finished (possibly expensive) agent runs; on
@@ -188,13 +164,41 @@ def mark_accepted(patch_file: Path, verdicts: dict[str, bool]) -> None:
     logger.info("accepted marked from eval verdicts: %d/%d resolved", sum(verdicts.values()), len(rows))
 
 
+def to_harness_patch_file(patch_file: Path, subset_path: Path, sources_dir: Path) -> Path:
+    """Convert arm patch records into the upstream harness's patch format
+    ({org, repo, number, fix_patch}) — the harness decodes its own Patch
+    dataclass and cannot read the rich per-arm records directly."""
+    from fusion_bench.swe_capability.runner import load_source_rows
+
+    subset = json.loads(Path(subset_path).read_text(encoding="utf-8"))
+    rows = load_source_rows(subset, sources_dir)
+    out_file = patch_file.parent / "harness-patches.jsonl"
+    lines = []
+    for line in patch_file.read_text(encoding="utf-8").strip().splitlines():
+        if not line.strip():
+            continue
+        rec = json.loads(line)
+        row = rows.get(rec["instance_id"])
+        if row is None or not str(rec.get("patch") or "").strip():
+            continue
+        lines.append(
+            json.dumps(
+                {"org": row["org"], "repo": row["repo"], "number": row["number"], "fix_patch": rec["patch"]},
+                ensure_ascii=False,
+            )
+        )
+    out_file.write_text("".join(line + "\n" for line in lines), encoding="utf-8")
+    return out_file
+
+
 def evaluate_arm(subset_path: Path, patch_file: Path, sources_dir: Path, workdir: Path) -> dict[str, bool]:
     """Evaluate one arm's patches through the unmodified upstream harness.
     Returns instance_id -> resolved from the harness's own final report."""
     from fusion_bench.swe_capability.runner import evaluate_patches
 
     eval_dir = Path(workdir) / patch_file.parent.parent.name / "eval"
-    report = evaluate_patches(subset_path, sources_dir, patch_file, eval_dir, force_build=False)
+    harness_patch_file = to_harness_patch_file(patch_file, subset_path, sources_dir)
+    report = evaluate_patches(subset_path, sources_dir, harness_patch_file, eval_dir, force_build=False)
     resolved = set(report.get("resolved_ids") or [])
     subset = json.loads(Path(subset_path).read_text(encoding="utf-8"))
     return {inst["instance_id"]: inst["instance_id"] in resolved for inst in subset["instances"]}
