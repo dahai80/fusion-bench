@@ -302,3 +302,60 @@ def test_chat_turn_ok_property():
     ok = ChatTurn(text="x", prompt_tokens=1, completion_tokens=1, cached=False, latency_s=0.1)
     bad = ChatTurn(text="", prompt_tokens=0, completion_tokens=0, cached=False, latency_s=0.1, error="boom")
     assert ok.ok and not bad.ok
+
+
+async def test_chat_rejects_mismatched_served_model(monkeypatch):
+    from fusion_bench.harness_bench.model_client import ModelClient
+
+    captured = {}
+
+    class FakeResp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {
+                "model": "glm-5",
+                "choices": [{"message": {"content": "hi"}}],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1},
+            }
+
+    class FakeClient:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, url, **k):
+            captured["payload"] = k.get("json")
+            return FakeResp()
+
+    import fusion_bench.harness_bench.model_client as mc
+
+    monkeypatch.setattr(mc, "bench_client", lambda **k: FakeClient())
+    monkeypatch.setattr(mc, "cache_status", lambda r: "MISS")
+    client = ModelClient(base_url="http://localhost:11432/v1", model="qwen3.5-4b-4bit")
+    turn = await client.chat([{"role": "user", "content": "hi"}], max_tokens=5)
+    assert not turn.ok
+    assert "model mismatch" in turn.error
+    assert turn.text == ""
+
+    same = ModelClient(base_url="http://localhost:11432/v1", model="qwen3.5-4b-4bit")
+
+    class SameResp(FakeResp):
+        def json(self):
+            body = super().json()
+            body["model"] = "qwen3.5-4b-4bit"
+            return body
+
+    class FakeClient2(FakeClient):
+        async def post(self, url, **k):
+            return SameResp()
+
+    monkeypatch.setattr(mc, "bench_client", lambda **k: FakeClient2())
+    turn2 = await same.chat([{"role": "user", "content": "hi"}], max_tokens=5)
+    assert turn2.ok and turn2.text == "hi"
