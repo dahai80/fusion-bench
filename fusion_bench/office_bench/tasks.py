@@ -780,6 +780,71 @@ INFERENTIAL_PROBES: list[OfficeTask] = [
             "styled_sections": [{"text": "Decision", "bold": True}],
         },
     ),
+    # bench#67 expansion (2026-12-05, axes-baseline acceptance): the family
+    # had 2 tasks — too thin for reduced-subset entry. Two more inferential
+    # tasks, still graded with existing validator primitives only.
+    OfficeTask(
+        task_id="infer-docx-implied-heading-convention",
+        contract_id="OB-INFER-EXEMPLAR-ATTRIBUTE",
+        task_type="office_docx_infer",
+        app="writer",
+        steps=2,
+        instruction=(
+            "Open plan.docx and add a section titled 'Risks' with one short note "
+            "under it, following the document's existing section naming style. "
+            "Save in place."
+        ),
+        seed_files=dict(
+            [
+                _docx(
+                    "plan.docx",
+                    "d = docx.Document()\n"
+                    "h = d.add_paragraph('1. Overview')\nh.runs[0].bold = True if h.runs else None\n"
+                    "d.add_paragraph('Scope covers the reporting pipeline only.')\n"
+                    "h2 = d.add_paragraph('2. Timeline')\nh2.runs[0].bold = True if h2.runs else None\n"
+                    "d.add_paragraph('Delivery lands before the quarter close.')",
+                )
+            ]
+        ),
+        result_file="plan.docx",
+        validator_args={
+            "required_sections": ["3. Risks"],
+            "styled_sections": [{"text": "3. Risks", "bold": True}],
+        },
+    ),
+    OfficeTask(
+        task_id="infer-xlsx-implied-date-format",
+        contract_id="OB-INFER-EXEMPLAR-ATTRIBUTE",
+        task_type="office_xlsx_infer",
+        app="spreadsheet",
+        steps=2,
+        instruction=(
+            "Open log.xlsx. Append one more entry for date 2026-12-19 with "
+            "label 'Kickoff' in column B, following the same data entry style "
+            "as the existing rows. Save in place."
+        ),
+        seed_files=dict(
+            [
+                _xlsx(
+                    "log.xlsx",
+                    "wb = openpyxl.Workbook()\n"
+                    "ws = wb.active\n"
+                    "ws.title = 'Logs'\n"
+                    "for row, (day, label) in enumerate(\n"
+                    "    [('2026-12-15', 'Kickoff prep'), ('2026-12-16', 'Design'), ('2026-12-17', 'Review')],\n"
+                    "    start=1,\n"
+                    "):\n"
+                    "    ws.cell(row=row, column=1, value=day)\n"
+                    "    ws.cell(row=row, column=2, value=label)",
+                )
+            ]
+        ),
+        result_file="log.xlsx",
+        validator_args={
+            "required_sheets": ["Logs"],
+            "expect_cells": {"Logs": {"A4": "2026-12-19", "B4": "Kickoff"}},
+        },
+    ),
 ]
 
 # bench#120: coverage-axis extension slices (FrontierCowork mapping) — run

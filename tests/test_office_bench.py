@@ -514,7 +514,7 @@ class TestOverTriggerProbes:
         summary = await runner.run_office("http://127.0.0.1:1/v1", "m", tmp_path)
         arm = summary["arms"]["fusion-harness"]
         assert arm["total"] == 32
-        assert arm["negative_probes"]["total"] == 19
+        assert arm["negative_probes"]["total"] == 21
         assert arm["negative_probes"]["suppressed"] == 0
         assert set(arm["negative_probes"]["families"]) == {
             "over_trigger",
@@ -546,6 +546,8 @@ class TestOverTriggerProbes:
             "fidelity-pptx-insert-slide": "OB-FIDELITY-ANCHOR-PRESERVE",
             "infer-docx-consistent-section": "OB-INFER-EXEMPLAR-ATTRIBUTE",
             "infer-docx-consistent-closing": "OB-INFER-EXEMPLAR-ATTRIBUTE",
+            "infer-docx-implied-heading-convention": "OB-INFER-EXEMPLAR-ATTRIBUTE",
+            "infer-xlsx-implied-date-format": "OB-INFER-EXEMPLAR-ATTRIBUTE",
         }
         for probe in NEGATIVE_PROBES + ROBUSTNESS_PROBES + REFUSAL_PROBES + FIDELITY_PROBES + INFERENTIAL_PROBES:
             assert probe.contract_id == expected[probe.task_id], probe.task_id
@@ -700,9 +702,10 @@ class TestInferentialProbes:
         assert [t.task_id for t in INFERENTIAL_PROBES] == [
             "infer-docx-consistent-section",
             "infer-docx-consistent-closing",
+            "infer-docx-implied-heading-convention",
+            "infer-xlsx-implied-date-format",
         ]
-        assert all(t.task_type == "office_docx_infer" for t in INFERENTIAL_PROBES)
-        assert all(t.validator_args.get("styled_sections") for t in INFERENTIAL_PROBES)
+        assert all(t.contract_id == "OB-INFER-EXEMPLAR-ATTRIBUTE" for t in INFERENTIAL_PROBES)
 
     def test_validate_accepts_infer_type(self, tmp_path: Path):
         p = tmp_path / "a.docx"
@@ -731,6 +734,35 @@ class TestInferentialProbes:
         score, detail = validate("office_docx_infer", p, {"styled_sections": [{"text": "Risks", "bold": True}]})
         assert score == 0.0
         assert "styled:Risks" in detail
+
+    def test_heading_convention_numbered_bold(self, tmp_path: Path):
+        # bench#67 expansion: numbering + bold inferred from exemplars.
+        args = {
+            "required_sections": ["3. Risks"],
+            "styled_sections": [{"text": "3. Risks", "bold": True}],
+        }
+        p = tmp_path / "plan.docx"
+        p.write_bytes(_docx_bytes_styled([("3. Risks", True), ("Vendor lock-in risk.", False)]))
+        score, detail = validate("office_docx_infer", p, args)
+        assert (score, detail) == (1.0, "ok")
+        q = tmp_path / "bad.docx"
+        q.write_bytes(_docx_bytes_styled([("Risks", True), ("Vendor lock-in risk.", False)]))
+        score, detail = validate("office_docx_infer", q, args)
+        assert score == 0.0
+
+    def test_date_format_string_type_required(self, tmp_path: Path):
+        # bench#67 expansion: a date-typed (numeric serial) cell must NOT
+        # satisfy the zero-padded string exemplar style — type inference.
+        args = {"required_sheets": ["Logs"], "expect_cells": {"Logs": {"A4": "2026-12-19", "B4": "Kickoff"}}}
+        p = tmp_path / "log.xlsx"
+        p.write_bytes(_xlsx_bytes({"Logs": ""}, cell_values={"A4": "2026-12-19", "B4": "Kickoff"}))
+        score, detail = validate("office_xlsx_infer", p, args)
+        assert (score, detail) == (1.0, "ok")
+        q = tmp_path / "typed.xlsx"
+        q.write_bytes(_xlsx_bytes({"Logs": ""}, cell_values={"A4": 46350, "B4": "Kickoff"}))
+        score, detail = validate("office_xlsx_infer", q, args)
+        assert score == 0.0
+        assert "cell:Logs!A4" in detail
 
     def test_summary_families_breakdown(self):
         from fusion_bench.office_bench.runner import build_summary
@@ -836,7 +868,7 @@ class TestEngineBabysit:
         assert arm["passed"] == 0
         assert arm["harness_errors"] == 32
         rows = [r for r in json.loads((tmp_path / "results.json").read_text())]
-        assert len(rows) == 51
+        assert len(rows) == 53
         assert all(r["run_error"] == "engine unreachable" for r in rows)
 
     @staticmethod
