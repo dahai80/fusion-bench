@@ -169,3 +169,29 @@ class TestFairnessAssertions:
         recs = [json.loads(line) for line in patch_file.read_text().strip().splitlines()]
         assert [r["accepted"] for r in recs] == [True, False]
         assert [r["patch_produced"] for r in recs] == [True, False]
+
+
+class TestWeeklySlice:
+    def test_deterministic_rotation(self):
+        from fusion_bench.headtohead.runner import weekly_slice
+
+        pool = [{"instance_id": f"repo__pkg-{i:02d}"} for i in range(50)]
+        w49 = weekly_slice(pool, 49, 10)
+        assert len(w49) == 10
+        assert w49 == weekly_slice(pool, 49, 10)
+        w50 = weekly_slice(pool, 50, 10)
+        assert [r["instance_id"] for r in w49] != [r["instance_id"] for r in w50]
+
+    def test_limit_zero_returns_full_pool(self):
+        from fusion_bench.headtohead.runner import weekly_slice
+
+        pool = [{"instance_id": f"r-{i}"} for i in range(6)]
+        assert len(weekly_slice(pool, 49, 0)) == 6
+
+    def test_window_wraps_pool(self):
+        from fusion_bench.headtohead.runner import weekly_slice
+
+        pool = [{"instance_id": f"r-{i}"} for i in range(12)]
+        picked = weekly_slice(pool, 5, 10)
+        assert len(picked) == 10
+        assert len({r["instance_id"] for r in picked}) == 10

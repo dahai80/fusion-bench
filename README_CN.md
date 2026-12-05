@@ -23,9 +23,9 @@ source_of_truth:
 在 Apple Silicon 上本地运行、评测和自动调优 AI 模型——完全离线，数据不出设备。
 
 <<<<<<< HEAD
-[![Tests](https://img.shields.io/badge/Tests-1123-success.svg)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-1126-success.svg)](tests/)
 =======
-[![Tests](https://img.shields.io/badge/Tests-1123-success.svg)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-1126-success.svg)](tests/)
 >>>>>>> 2915a35 (feat(office-bench): derived property checks feeding the #83 feedback round (#114))
 [![Python](https://img.shields.io/badge/Python-3.12+-3776AB.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
