@@ -271,12 +271,25 @@ class AgenticGenerator:
             # Atomic write: parallel generation workers can request the same
             # snapshot — a partially-written cache entry must never be visible.
             tmp = tarball.with_suffix(f".{os.getpid()}-{threading.get_ident()}.tmp")
-            try:
-                with urllib.request.urlopen(request, timeout=600) as resp, open(tmp, "wb") as fh:
-                    shutil.copyfileobj(resp, fh)
-                os.replace(tmp, tarball)
-            finally:
-                tmp.unlink(missing_ok=True)
+            last_err: Exception | None = None
+            for attempt in range(1, 4):
+                try:
+                    # 120s socket timeout: codeload can trickle-stall past a
+                    # generous timeout; a per-read deadline + retry beats one
+                    # 600s hang that survives socket timeouts (live repro:
+                    # 55min stall on a pylint snapshot, issue #91 run).
+                    with urllib.request.urlopen(request, timeout=120) as resp, open(tmp, "wb") as fh:
+                        shutil.copyfileobj(resp, fh)
+                    os.replace(tmp, tarball)
+                    last_err = None
+                    break
+                except Exception as exc:  # noqa: BLE001 — retry any transport failure
+                    last_err = exc
+                    logger.warning("snapshot fetch attempt %d/3 failed: %s", attempt, exc)
+                    tmp.unlink(missing_ok=True)
+                    time.sleep(5 * attempt)
+            if last_err is not None:
+                raise RuntimeError(f"repo snapshot fetch failed after 3 attempts: {last_err}") from last_err
         with tarfile.open(tarball) as tar:
             # Tarball root is <repo>-<base>/; strip it for both copies. Plan the
             # strip up front — mutating TarInfo names in place would break the

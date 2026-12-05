@@ -91,9 +91,20 @@ def generate_arm_patches(
 
     cmd, env_over = arm_env(arm)
     generator = AgenticGenerator(model="headtohead", base_url="unused", workdir=workdir / arm / "workspaces")
-    out_lines = []
+    # Resume support: flush each record as it completes so a crash in a later
+    # instance does not discard finished (possibly expensive) agent runs; on
+    # restart, instances already recorded are skipped.
+    done: dict[str, str] = {}
+    if patch_file.exists():
+        for line in patch_file.read_text(encoding="utf-8").strip().splitlines():
+            if line.strip():
+                rec = json.loads(line)
+                done[rec["instance_id"]] = line
     for inst in subset["instances"]:
         instance_id = inst["instance_id"]
+        if instance_id in done:
+            logger.info("headtohead %s %s: already recorded, skipping", arm, instance_id)
+            continue
         row = rows[instance_id]
         prompt = f"Repository: {row['org']}/{row['repo']}\nIssue:\n{_issue_text(row)}\n\nFix the bug with a minimal patch, then stop."
         record = {
@@ -122,8 +133,9 @@ def generate_arm_patches(
             record["patch"] = ""
             record["error"] = str(exc)[-400:]
             logger.warning("headtohead %s %s: generation failed: %s", arm, instance_id, str(exc)[-200:])
-        out_lines.append(json.dumps(record, ensure_ascii=False))
-    patch_file.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+        line = json.dumps(record, ensure_ascii=False)
+        with patch_file.open("a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
     return patch_file
 
 
