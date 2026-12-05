@@ -26,6 +26,18 @@ AGENT_TIMEOUT_S = 3600
 MANIFEST_NAME = "swebench-lite-50.json"
 
 
+def weekly_slice(instances: list[dict], week: int, limit: int) -> list[dict]:
+    """Deterministic weekly task slice (issue #91 scope: 10 real tasks/week).
+
+    Sorts by instance_id and takes a window that rotates with the week so
+    successive reports cover different tasks without hand-picking."""
+    pool = sorted(instances, key=lambda i: i["instance_id"])
+    if limit <= 0 or limit >= len(pool):
+        return pool
+    start = ((week - 1) * limit) % len(pool)
+    return [pool[(start + k) % len(pool)] for k in range(limit)]
+
+
 def _workspace_pair(generator: AgenticGenerator, row: dict):
     return generator._workspace(row)
 
