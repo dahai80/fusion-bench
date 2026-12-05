@@ -25,6 +25,27 @@ logger = logging.getLogger(__name__)
 AGENT_TIMEOUT_S = 3600
 MANIFEST_NAME = "swebench-lite-50.json"
 
+# "-"-prefixed entries are removed from the inherited environment by
+# run_agent. The cc arm must not leak the interactive shell's model routing
+# (ANTHROPIC_BASE_URL / DEFAULT_*_MODEL pointing at a local gateway) into the
+# scored run — live repro: claude exited 1 with glm-5[1m] unrecognized_model.
+CC_ENV_STRIP = {
+    "-ANTHROPIC_BASE_URL": "",
+    "-ANTHROPIC_AUTH_TOKEN": "",
+    "-ANTHROPIC_API_KEY": "",
+    "-ANTHROPIC_MODEL": "",
+    "-ANTHROPIC_DEFAULT_OPUS_MODEL": "",
+    "-ANTHROPIC_DEFAULT_SONNET_MODEL": "",
+    "-ANTHROPIC_DEFAULT_HAIKU_MODEL": "",
+    "-ANTHROPIC_SMALL_FAST_MODEL": "",
+    "-ANTHROPIC_DEFAULT_OPUS_MODEL_ID": "",
+    "-ANTHROPIC_DEFAULT_SONNET_MODEL_ID": "",
+    "-ANTHROPIC_DEFAULT_HAIKU_MODEL_ID": "",
+    "-CLAUDE_CODE_SUBAGENT_MODEL": "",
+    "-CLAUDE_CODE_MAX_OUTPUT_TOKENS": "",
+    "-CLAUDE_CODE_EFFORT": "",
+}
+
 
 def weekly_slice(instances: list[dict], week: int, limit: int) -> list[dict]:
     """Deterministic weekly task slice (issue #91 scope: 10 real tasks/week).
@@ -51,7 +72,14 @@ def run_agent(
     a silent loss."""
     started = time.monotonic()
     env = dict(os.environ)
-    env.update(env_over)
+    for key, value in env_over.items():
+        if key.startswith("-"):
+            # "-" prefix removes an inherited var: the cc arm must not leak
+            # the interactive shell's model routing (ANTHROPIC_BASE_URL etc.)
+            # into the scored run (live repro: glm-5[1m] unrecognized_model).
+            env.pop(key[1:], None)
+        else:
+            env[key] = value
     result = subprocess.run(
         cmd + ["-p", prompt],
         cwd=workspace,
@@ -90,16 +118,26 @@ def generate_arm_patches(
     from fusion_eval.arms import arm_env
 
     cmd, env_over = arm_env(arm)
+    if arm == "cc":
+        env_over = dict(env_over)
+        env_over.update(CC_ENV_STRIP)
     generator = AgenticGenerator(model="headtohead", base_url="unused", workdir=workdir / arm / "workspaces")
     # Resume support: flush each record as it completes so a crash in a later
     # instance does not discard finished (possibly expensive) agent runs; on
     # restart, instances already recorded are skipped.
     done: dict[str, str] = {}
     if patch_file.exists():
+        kept: list[str] = []
         for line in patch_file.read_text(encoding="utf-8").strip().splitlines():
-            if line.strip():
-                rec = json.loads(line)
+            if not line.strip():
+                continue
+            rec = json.loads(line)
+            if rec.get("patch_produced"):
+                # Only successful runs are banked; failed ones retry on the
+                # next invocation (an infra blip must not become a score).
                 done[rec["instance_id"]] = line
+                kept.append(line)
+        patch_file.write_text("".join(line + "\n" for line in kept), encoding="utf-8")
     for inst in subset["instances"]:
         instance_id = inst["instance_id"]
         if instance_id in done:
