@@ -172,13 +172,11 @@ class TestFairnessAssertions:
 
     def test_ovo_lab_external_fixture_round_trip(self, tmp_path):
         from pathlib import Path
+
         from fusion_bench.headtohead.runner import mark_accepted
 
         fixture_src = (
-            Path(__file__).resolve().parent.parent
-            / "benchmarks"
-            / "testsets"
-            / "ovo_lab_unaccepted_patch_sample.jsonl"
+            Path(__file__).resolve().parent.parent / "benchmarks" / "testsets" / "ovo_lab_unaccepted_patch_sample.jsonl"
         )
         assert fixture_src.is_file()
 
