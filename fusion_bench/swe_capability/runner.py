@@ -381,6 +381,97 @@ def _preclone_repos(repos_dir: Path, subset: dict) -> list[str]:
     return cloned
 
 
+def _test_patch_files(test_patch: str) -> str:
+    """Space-joined modified test files from a diff — mirrors the harness's
+    get_modified_files (files touched on the b/ side, /dev/null excluded)."""
+    files = []
+    for line in test_patch.splitlines():
+        if line.startswith("+++ b/"):
+            path = line[len("+++ b/") :].strip()
+            if path and path not in files:
+                files.append(path)
+    return " ".join(files)
+
+
+# Baked into every pre-built instance image. Mirrors the upstream harness's
+# SWEImageDefault.files() fix-run.sh template (image.py) — the harness runs
+# this script inside the container to apply fix.patch (bind-mounted at run
+# time), reset test files to the base sha, and emit the test-output markers.
+_FIX_RUN_TEMPLATE = """#!/bin/bash
+set -uxo pipefail
+git apply --whitespace=nowarn /home/fix.patch
+source /opt/miniconda3/bin/activate
+conda activate testbed
+cd /testbed
+git config --global --add safe.directory /testbed
+cd /testbed
+git status
+git show
+git -c core.fileMode=false diff {sha}
+source /opt/miniconda3/bin/activate
+conda activate testbed
+git checkout {sha} {test_files}
+git apply -v - <<'EOF_114329324912'
+{test_patch}
+EOF_114329324912
+: '>>>>> Start Test Output'
+{ref}
+: '>>>>> End Test Output'
+git checkout {sha} {test_files}
+"""
+
+
+def _prebuild_instance_images(eval_dir: Path, rows: dict[str, dict]) -> list[str]:
+    """Pre-build mswebench instance images via the buildkit CLI so the
+    harness's build_image() short-circuits on its local exists() check.
+
+    Why: the harness builds with docker-py's legacy builder, which on the
+    containerd image store fails to export a COPY layer taken from an
+    amd64-only base on an arm64 host ("failed to export image: no match for
+    platform in manifest"). The same Dockerfile builds cleanly through the
+    buildkit CLI with --platform linux/amd64. The third-party harness itself
+    stays untouched — it simply finds the images already present."""
+    built = []
+    for instance_id, row in rows.items():
+        if not row.get("base") or not row.get("test_patch"):
+            # Multi-SWE rows always carry base sha/ref + test_patch; rows
+            # without them are not buildable SWEImageDefault instances.
+            logger.info("pre-build skipped for %s: no base/test_patch", instance_id)
+            continue
+        org, repo, number = str(row["org"]), str(row["repo"]), int(row["number"])
+        image = f"mswebench/{org}_m_{repo}".lower() + f":pr-{number}"
+        probe = subprocess.run(["docker", "image", "inspect", image], capture_output=True)
+        if probe.returncode == 0:
+            continue
+        ctx = eval_dir / org / repo / "images" / f"pr-{number}"
+        ctx.mkdir(parents=True, exist_ok=True)
+        test_patch = str(row.get("test_patch") or "")
+        (ctx / "fix-run.sh").write_text(
+            _FIX_RUN_TEMPLATE.format(sha=row["base"]["sha"], ref=row["base"]["ref"], test_patch=test_patch, test_files=_test_patch_files(test_patch)),
+            encoding="utf-8",
+            newline="\n",
+        )
+        (ctx / "Dockerfile").write_text(
+            f"FROM swebench/sweb.eval.x86_64.{org}_1776_{repo}-{number}:latest\nCOPY fix-run.sh /home/\n\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        logger.info("pre-build instance image %s (buildkit, linux/amd64)", image)
+        result = subprocess.run(
+            ["docker", "build", "--platform", "linux/amd64", "-t", image, str(ctx)],
+            capture_output=True,
+            text=True,
+            timeout=1800,
+        )
+        if result.returncode != 0:
+            logger.warning("pre-build %s failed (harness will retry its own way): %s", image, result.stderr.strip()[-300:])
+            continue
+        built.append(image)
+    if built:
+        logger.info("pre-built %d instance images: %s", len(built), ", ".join(built))
+    return built
+
+
 def evaluate_patches(
     subset_path: Path,
     sources_dir: Path,
@@ -408,6 +499,7 @@ def evaluate_patches(
     (workdir / "logs").mkdir(parents=True, exist_ok=True)
     (workdir / "repos").mkdir(parents=True, exist_ok=True)
     _preclone_repos(workdir / "repos", subset)
+    _prebuild_instance_images(workdir, load_source_rows(subset, sources_dir))
     config = {
         "mode": "evaluation",
         "workdir": str(workdir),

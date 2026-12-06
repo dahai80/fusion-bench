@@ -334,6 +334,18 @@ def main():
     )
     mine_parser.add_argument("--gateway-export", default=None, help="gw#755 correlation rows JSONL export path")
     mine_parser.add_argument(
+        "--spike-threshold",
+        type=float,
+        default=0.10,
+        help="Fail-rate spike threshold per model, trailing 24h (issue #131, default 0.10)",
+    )
+    mine_parser.add_argument(
+        "--spike-min-requests",
+        type=int,
+        default=20,
+        help="Minimum requests in window before a fail rate counts (issue #131, default 20)",
+    )
+    mine_parser.add_argument(
         "--out", default=None, help="Triage queue output path (default bench/mining/week-N/candidates.json)"
     )
     mine_parser.set_defaults(func=lambda a: None)
@@ -1231,7 +1243,10 @@ def cmd_mine(args):
     fusion-code outcome events on correlation id, rank candidate hard cases,
     write the triage queue. Local + read-only on both sources, no LLM calls —
     human triage required before anything enters a task pool."""
-    from .mining.hardcase import run_mine
+    import logging as _logging
+
+    from .mining.fail_spike import fail_spikes, write_alerts
+    from .mining.hardcase import load_gateway_rows, run_mine
 
     result = run_mine(
         args.week,
@@ -1244,6 +1259,19 @@ def cmd_mine(args):
         f"{result['gateway_rows']} gateway rows -> {result['candidates']} candidates "
         f"(queue: {result['queue']}; triage required)"
     )
+    # Fail-rate spike check (#131): deterministic per-model pass over the same
+    # correlation rows; alerts land next to the triage queue.
+    if args.gateway_export:
+        rows = load_gateway_rows(Path(args.gateway_export))
+        alerts = fail_spikes(
+            rows,
+            threshold=args.spike_threshold,
+            min_requests=args.spike_min_requests,
+        )
+        alerts_path = write_alerts(alerts, args.week, Path(result["queue"]).parent / "alerts.json")
+        print(f"fail-spike check: {len(alerts)} alert(s) over {args.spike_threshold:.0%} threshold ({alerts_path})")
+    else:
+        _logging.getLogger(__name__).info("no --gateway-export given — fail-spike check skipped")
 
 
 def cmd_headtohead(args):
