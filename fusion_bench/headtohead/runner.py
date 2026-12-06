@@ -22,7 +22,7 @@ from fusion_bench.swe_capability.agentic import AgenticGenerator, _git_diff
 
 logger = logging.getLogger(__name__)
 
-AGENT_TIMEOUT_S = 3600
+AGENT_TIMEOUT_S = 7200
 MANIFEST_NAME = "swebench-lite-50.json"
 
 
