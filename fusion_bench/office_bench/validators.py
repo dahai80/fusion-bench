@@ -23,7 +23,10 @@ _NS_PKG_REL = "http://schemas.openxmlformats.org/package/2006/relationships"
 
 
 def validate(task_type: str, path: Path, args: dict) -> tuple[float, str]:
-    if task_type == "office_xlsx":
+    if task_type in ("office_xlsx", "office_xlsx_infer"):
+        # office_xlsx_infer (bench#67 expansion): same structural checks,
+        # reported as a separate task_type so inferential vs descriptive
+        # pass rates compare — mirrors the office_docx_infer split.
         return _validate_xlsx(path, args)
     if task_type in ("office_docx", "office_docx_infer"):
         # office_docx_infer (#67): same structural checks, reported as a
@@ -244,7 +247,7 @@ def derived_checks(task_type: str, path: Path, args: dict) -> tuple[float, str]:
     data-level properties computed from the task args — test-failure-style
     feedback, predicted to help most on the hard band. Pure stdlib, bounded,
     same (score, detail) contract as validate()."""
-    if task_type == "office_xlsx":
+    if task_type in ("office_xlsx", "office_xlsx_infer"):
         return _derived_xlsx(path, args)
     if task_type in ("office_docx", "office_docx_infer"):
         return _derived_docx(path, args)

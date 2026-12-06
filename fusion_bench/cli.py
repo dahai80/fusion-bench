@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import logging
 import sys
 from pathlib import Path
 
@@ -26,6 +27,8 @@ from .cache import BenchmarkCache
 from .engine.benchmark import BenchmarkRunner
 from .engine.task_runner import TASKS_DIR_HINT, LMEvalTaskRunner, TasksDirMissingError
 from .optimizer.tuner import ParameterTuner
+
+logger = logging.getLogger(__name__)
 
 
 def _bootstrap():
@@ -312,6 +315,12 @@ def main():
     hh_parser.add_argument("--arms", default="cc,fc-glm", help="Comma-separated arm names (fusion-eval arm wiring)")
     hh_parser.add_argument("--workdir", required=True, help="Workspace root for agent checkouts + eval dirs")
     hh_parser.add_argument("--out", required=True, help="Output report JSON path")
+    hh_parser.add_argument(
+        "--limit",
+        type=int,
+        default=10,
+        help="Weekly task slice size (0 = full suite; window rotates deterministically with --week)",
+    )
     hh_parser.set_defaults(func=lambda a: None)
 
     # mine (#94) — weekly hard-case mining from gateway + fusion-code captures
@@ -1247,13 +1256,24 @@ def cmd_headtohead(args):
     import tempfile
 
     from .external_bench.swebench import EXTERNAL_SUITES, load_external_subset
-    from .headtohead.runner import build_report, evaluate_arm, generate_arm_patches, mark_accepted
+    from .headtohead.runner import build_report, evaluate_arm, generate_arm_patches, mark_accepted, weekly_slice
     from .swe_capability.runner import load_source_rows
 
     arms = [a.strip() for a in args.arms.split(",") if a.strip()]
     if not arms:
         raise SystemExit("headtohead needs at least one arm in --arms")
     subset, sources_dir = load_external_subset(args.suite)
+    limit = getattr(args, "limit", 0) or 0
+    if limit:
+        picked = weekly_slice(subset["instances"], args.week, limit)
+        logger.info(
+            "headtohead weekly slice: week=%d limit=%d pool=%d instances=%s",
+            args.week,
+            limit,
+            len(subset["instances"]),
+            [i["instance_id"] for i in picked],
+        )
+        subset = dict(subset, instances=picked)
     tmp = Path(tempfile.mkdtemp(prefix=f"headtohead-{args.suite}-"))
     subset_path = tmp / "subset.json"
     subset_path.write_text(_json.dumps(subset, indent=2) + "\n", encoding="utf-8")

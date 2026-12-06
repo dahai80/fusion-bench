@@ -73,6 +73,24 @@ class ModelClient:
         latency = time.monotonic() - start
         choice = (data.get("choices") or [{}])[0]
         usage = data.get("usage") or {}
+        served_model = str(data.get("model") or "")
+        if served_model and served_model != self.model:
+            # Overflow/alias guard: the gateway may divert a local model to a
+            # cloud backend (e.g. overflow_cooldown). A response served by a
+            # different model than requested is invalid for a bench row.
+            logger.error(
+                "model mismatch: requested=%s served_by=%s — rejecting turn",
+                self.model,
+                served_model,
+            )
+            return ChatTurn(
+                text="",
+                prompt_tokens=0,
+                completion_tokens=0,
+                cached=False,
+                latency_s=latency,
+                error=f"model mismatch: requested {self.model}, served by {served_model}",
+            )
         cached = cache_status(resp).lower() == "hit"
         if cached:
             # #47 hygiene: a cache hit inside a bench run is a defect; surface it.
