@@ -1300,6 +1300,57 @@ class TestDockerPlatformShim:
         assert 'kwargs.setdefault("platform", BUILD_PLATFORM)' in source
 
 
+class TestStaleReportCleanup:
+    def test_evaluate_patches_clears_stale_reports(self, tmp_path, monkeypatch):
+        # The harness skips any instance whose report.json already exists —
+        # re-running an eval dir would silently reuse stale invalid verdicts
+        # (W49 live repro: rebuilt images scored off 12:35 reports).
+        from fusion_bench.swe_capability import runner as run_mod
+
+        src = tmp_path / "src"
+        src.mkdir()
+        (src / "go__a__b_dataset.jsonl").write_text(
+            json.dumps(
+                {
+                    "instance_id": "a__b-1",
+                    "org": "a",
+                    "repo": "b",
+                    "number": 1,
+                    "fix_patch": "diff",
+                    "base": {"sha": "s1", "ref": "r1"},
+                    "test_patch": "+++ b/tests/t.py\n",
+                }
+            )
+            + "\n"
+        )
+        subset = {
+            "instances": [
+                {"instance_id": "a__b-1", "lang": "go", "repo": "b", "source_file": "go__a__b_dataset.jsonl"}
+            ],
+            "sources": [{"lang": "go", "file": "go__a__b_dataset.jsonl"}],
+        }
+        subset_path = tmp_path / "subset.json"
+        subset_path.write_text(json.dumps(subset))
+        stale_report = tmp_path / "cfg" / "a" / "b" / "evals" / "pr-1" / "report.json"
+        stale_report.parent.mkdir(parents=True)
+        stale_report.write_text('{"resolved": []}')
+
+        def fake_run(cmd, **kwargs):
+            if cmd[:2] == ["docker", "build"] or cmd[:3] == ["docker", "image", "inspect"]:
+                return type("R", (), {"returncode": 0, "stderr": ""})()
+            out = tmp_path / "cfg" / "output"
+            (out / "final_report.json").write_text(json.dumps({"resolved_ids": []}))
+            return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+        monkeypatch.setattr(run_mod, "preflight_harness_import", lambda *a, **k: None)
+        monkeypatch.setattr(run_mod, "harness_repo", lambda: tmp_path / "harness")
+        monkeypatch.setattr(run_mod, "require_docker", lambda: None)
+        monkeypatch.setattr(run_mod, "_preclone_repos", lambda *a, **k: [])
+        monkeypatch.setattr(run_mod.subprocess, "run", fake_run)
+        run_mod.evaluate_patches(subset_path, src, tmp_path / "p.jsonl", tmp_path / "cfg")
+        assert not stale_report.exists()
+
+
 class TestPrebuildInstanceImages:
     def test_test_patch_files_extraction(self):
         from fusion_bench.swe_capability.runner import _test_patch_files

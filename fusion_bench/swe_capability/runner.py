@@ -520,6 +520,14 @@ def evaluate_patches(
     subset_ids = {inst["instance_id"] for inst in subset["instances"]}
     all_rows = load_source_rows(subset, sources_dir)
     _prebuild_instance_images(workdir, {k: v for k, v in all_rows.items() if k in subset_ids})
+    # The harness short-circuits any instance whose report.json already exists
+    # ("Report already exists ... skipping"). Re-running an eval dir (fresh
+    # patches, rebuilt images) would silently reuse stale invalid verdicts —
+    # live repro W49: rebuilt images scored 0/10 off 12:35 reports. Clear
+    # per-instance reports so every invocation scores from actual runs.
+    for stale in workdir.glob("*/*/evals/pr-*/report.json"):
+        stale.unlink()
+        logger.info("cleared stale harness report %s", stale)
     config = {
         "mode": "evaluation",
         "workdir": str(workdir),
