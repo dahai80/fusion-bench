@@ -196,24 +196,40 @@ def _validate_docx(path: Path, args: dict) -> tuple[float, str]:
                 checks.append(
                     (f"!section:{sec}", sec.lower() not in text.lower(), f"forbidden section {sec!r} present")
                 )
+
             # issue #67 (WordInferBench, arXiv 2611.15189): inferential
-            # attributes — a section must exist AND match a formatting
-            # attribute (currently bold) recoverable from an in-document
+            # attributes — a section must exist AND match formatting
+            # attributes (bold, italic) recoverable from an in-document
             # exemplar. Deterministic structural check over run properties.
-            paras: list[tuple[str, bool]] = []
+            # watch-40 rubric density: italic joins bold so partial-credit
+            # arms (validator_args["partial_credit"]) can grade style
+            # adherence at finer grain (NCRE-style criteria, 2606.10956).
+            def _flag(r, tag: str) -> bool:
+                el = r.find(f"{{{_NS_WML}}}rPr/{{{_NS_WML}}}{tag}")
+                return el is not None and el.get(f"{{{_NS_WML}}}val", "1") not in ("0", "false")
+
+            paras: list[tuple[str, bool, bool]] = []
             for p in doc.iter(f"{{{_NS_WML}}}p"):
                 ptext = "".join(t.text or "" for t in p.iter(f"{{{_NS_WML}}}t"))
-                has_bold = any(
-                    (r.find(f"{{{_NS_WML}}}rPr/{{{_NS_WML}}}b") is not None)
-                    and (r.find(f"{{{_NS_WML}}}rPr/{{{_NS_WML}}}b").get(f"{{{_NS_WML}}}val", "1") not in ("0", "false"))
-                    for r in p.iter(f"{{{_NS_WML}}}r")
+                runs = list(p.iter(f"{{{_NS_WML}}}r"))
+                paras.append(
+                    (
+                        ptext,
+                        any(_flag(r, "b") for r in runs),
+                        any(_flag(r, "i") for r in runs),
+                    )
                 )
-                paras.append((ptext, has_bold))
             for spec in args.get("styled_sections") or []:
                 sec_text = str(spec.get("text", ""))
                 want_bold = bool(spec.get("bold", False))
-                hit = any(sec_text.lower() in ptext.lower() and bold == want_bold for ptext, bold in paras)
-                checks.append((f"styled:{sec_text}", hit, f"text={sec_text!r} bold={want_bold} not matched"))
+                want_italic = bool(spec.get("italic", False))
+                hit = any(
+                    sec_text.lower() in ptext.lower() and bold == want_bold and italic == want_italic
+                    for ptext, bold, italic in paras
+                )
+                checks.append(
+                    (f"styled:{sec_text}", hit, f"text={sec_text!r} bold={want_bold} italic={want_italic} not matched")
+                )
     except (zipfile.BadZipFile, KeyError, OSError) as exc:
         checks.append(("open", False, f"not a readable docx: {exc}"))
     score, detail = _normalize(checks, partial=bool(args.get("partial_credit")))

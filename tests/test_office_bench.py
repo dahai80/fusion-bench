@@ -1918,3 +1918,65 @@ class TestBonAgreement:
         assert core[0]["passed"] is True
         assert core[0]["bon_select"] == "agreement:2/3"
         assert summary["arms"]["fusion-harness"]["best_of_n"]["passed_best"] == 1
+
+
+def _docx_bytes_styled_attrs(paragraphs: list[tuple[str, bool, bool]]) -> bytes:
+    """(text, bold, italic) paragraphs — watch-40 rubric density tests."""
+    buf = __import__("io").BytesIO()
+    ns_w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    body = "".join(
+        f"<w:p><w:r>"
+        f"{'<w:rPr>' + ('<w:b/>' if bold else '') + ('<w:i/>' if italic else '') + '</w:rPr>' if bold or italic else ''}"
+        f"<w:t>{text}</w:t></w:r></w:p>"
+        for text, bold, italic in paragraphs
+    )
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("word/document.xml", f'<w:document xmlns:w="{ns_w}"><w:body>{body}</w:body></w:document>')
+    return buf.getvalue()
+
+
+class TestStyledItalic:
+    """watch-40 rubric density: italic joins bold in styled_sections, so
+    partial-credit arms can grade style adherence at finer grain."""
+
+    def test_italic_spec_pass_and_fail(self, tmp_path: Path):
+        args = {"required_sections": ["Note"], "styled_sections": [{"text": "Note", "italic": True}]}
+        p = tmp_path / "a.docx"
+        p.write_bytes(_docx_bytes_styled_attrs([("Note", False, True), ("body", False, False)]))
+        assert validate("office_docx_infer", p, args) == (1.0, "ok")
+        q = tmp_path / "b.docx"
+        q.write_bytes(_docx_bytes_styled_attrs([("Note", False, False), ("body", False, False)]))
+        score, detail = validate("office_docx_infer", q, args)
+        assert score == 0.0
+        assert "italic=True not matched" in detail
+
+    def test_bold_italic_combo_partial(self, tmp_path: Path):
+        # Right text, bold applied, italic missing: the styled check is a
+        # single criterion (all attributes must match), so with the flag
+        # the section hit alone scores 0.5; flat 0 without it. Finer
+        # granularity comes from the attribute joining the match, not
+        # from extra checks.
+        args = {
+            "required_sections": ["Note"],
+            "styled_sections": [{"text": "Note", "bold": True, "italic": True}],
+        }
+        p = tmp_path / "a.docx"
+        p.write_bytes(_docx_bytes_styled_attrs([("Note", True, False), ("body", False, False)]))
+        score, detail = validate("office_docx_infer", p, {**args, "partial_credit": True})
+        assert score == 0.5
+        assert validate("office_docx_infer", p, args) == (
+            0.0,
+            "styled:Note: text='Note' bold=True italic=True not matched",
+        )
+
+    def test_bold_only_spec_unchanged(self, tmp_path: Path):
+        # Existing tasks specify bold only; italic stays must-be-absent
+        # under the new attribute — same match semantics as before for
+        # non-italic exemplars.
+        args = {"required_sections": ["3. Risks"], "styled_sections": [{"text": "3. Risks", "bold": True}]}
+        p = tmp_path / "a.docx"
+        p.write_bytes(_docx_bytes_styled_attrs([("3. Risks", True, False), ("Vendor lock-in risk.", False, False)]))
+        assert validate("office_docx_infer", p, args) == (1.0, "ok")
+        q = tmp_path / "b.docx"
+        q.write_bytes(_docx_bytes_styled_attrs([("3. Risks", False, False), ("Vendor lock-in risk.", False, False)]))
+        assert validate("office_docx_infer", q, args)[0] == 0.0
