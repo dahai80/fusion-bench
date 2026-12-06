@@ -990,6 +990,159 @@ OFFICE_EXTENSION_TASKS: list[OfficeTask] = [
     ),
 ]
 
+# CROSS_SHEET_PROBES (issue #134, SpreadsheetBench 2 arXiv 2606.29955): the
+# correct action depends on data living on a DIFFERENT sheet than the edit
+# target, and the instruction references it only indirectly — the value must
+# be read, never guessed. Each task seeds a distractor sheet with a
+# plausible-but-wrong value so a model that skips inspection picks it up.
+# Grading = the structural validator only: expect_cells checks the target
+# cells AND pins the untouched sheets (source + distractor), so a wrong read
+# or a damaged source sheet both fail. xlsx has no extract_text anchors
+# (office docx/pptx only), so preservation is expressed as cell expectations.
+CROSS_SHEET_TASKS: list[OfficeTask] = [
+    OfficeTask(
+        task_id="cross-sheet-total",
+        contract_id="OB-CROSS-SHEET-READ",
+        task_type="office_xlsx",
+        app="spreadsheet",
+        steps=1,
+        instruction=(
+            "Open report.xlsx. On the 'Totals' sheet, add a row recording the "
+            "region total shown on the 'Sales' sheet: label 'regions_total' in "
+            "column A, the total in column B. Do not modify the Sales or Archive "
+            "sheets. Save in place."
+        ),
+        seed_files=dict(
+            [
+                _xlsx(
+                    "report.xlsx",
+                    "wb = openpyxl.Workbook()\nws = wb.active\nws.title = 'Sales'\n"
+                    "rows = [('region', 'amount'), ('north', 150), ('south', 125), ('east', 100), ('TOTAL', 425)]\n"
+                    "[ws.append(r) for r in rows]\n"
+                    "ws2 = wb.create_sheet('Totals')\n"
+                    "ws2.append(('metric', 'value'))\n"
+                    "ws3 = wb.create_sheet('Archive')\n"
+                    "ws3.append(('note', 'value'))\n"
+                    "ws3.append(('2019 total', 300))",
+                )
+            ]
+        ),
+        result_file="report.xlsx",
+        validator_args={
+            "required_sheets": ["Sales", "Totals", "Archive"],
+            "expect_cells": {
+                "Totals": {"A2": "regions_total", "B2": 425},
+                "Sales": {"A5": "TOTAL", "B5": 425},
+                "Archive": {"B2": 300},
+            },
+            "forbidden_cells": {"Totals": {"A3": "regions_total", "B3": 300}},
+        },
+    ),
+    OfficeTask(
+        task_id="cross-sheet-stock",
+        contract_id="OB-CROSS-SHEET-READ",
+        task_type="office_xlsx",
+        app="spreadsheet",
+        steps=1,
+        instruction=(
+            "Open warehouse.xlsx. On the 'Restock' sheet, record the current "
+            "stock of the widget as shown on the 'Inventory' sheet: sku 'widget' "
+            "in column A, its stock in column B. Do not modify any other sheet. "
+            "Save in place."
+        ),
+        seed_files=dict(
+            [
+                _xlsx(
+                    "warehouse.xlsx",
+                    "wb = openpyxl.Workbook()\nws = wb.active\nws.title = 'Inventory'\n"
+                    "ws.append(('sku', 'stock'))\nws.append(('widget', 37))\n"
+                    "ws2 = wb.create_sheet('Restock')\n"
+                    "ws2.append(('sku', 'stock'))\n"
+                    "ws3 = wb.create_sheet('LastYear')\n"
+                    "ws3.append(('sku', 'stock'))\nws3.append(('widget', 12))",
+                )
+            ]
+        ),
+        result_file="warehouse.xlsx",
+        validator_args={
+            "required_sheets": ["Inventory", "Restock", "LastYear"],
+            "expect_cells": {
+                "Restock": {"A2": "widget", "B2": 37},
+                "Inventory": {"B2": 37},
+                "LastYear": {"B2": 12},
+            },
+        },
+    ),
+    OfficeTask(
+        task_id="cross-sheet-title",
+        contract_id="OB-CROSS-SHEET-READ",
+        task_type="office_xlsx",
+        app="spreadsheet",
+        steps=1,
+        instruction=(
+            "Open brief.xlsx. On the 'Data' sheet, add a row carrying the "
+            "document title shown on the 'Cover' sheet: the title text in "
+            "column A, 'v2' in column B. Do not modify the Cover sheet. Save "
+            "in place."
+        ),
+        seed_files=dict(
+            [
+                _xlsx(
+                    "brief.xlsx",
+                    "wb = openpyxl.Workbook()\nws = wb.active\nws.title = 'Cover'\n"
+                    "ws.append(('field', 'content'))\nws.append(('title', 'Platform Q4 Review'))\n"
+                    "ws2 = wb.create_sheet('Data')\n"
+                    "ws2.append(('metric', 'rev'))",
+                )
+            ]
+        ),
+        result_file="brief.xlsx",
+        validator_args={
+            "required_sheets": ["Cover", "Data"],
+            "expect_cells": {
+                "Data": {"A2": "Platform Q4 Review", "B2": "v2"},
+                "Cover": {"B2": "Platform Q4 Review"},
+            },
+        },
+    ),
+    OfficeTask(
+        task_id="cross-sheet-threshold",
+        contract_id="OB-CROSS-SHEET-READ",
+        task_type="office_xlsx",
+        app="spreadsheet",
+        steps=2,
+        instruction=(
+            "Open ops.xlsx. On the 'Tickets' sheet, add a 'status' header in "
+            "column C, then for every ticket whose count is strictly greater "
+            "than the overdue_threshold recorded on the 'Config' sheet, set "
+            "that ticket's status to 'over'. Leave other tickets without a "
+            "status. Do not modify the Config sheet. Save in place."
+        ),
+        seed_files=dict(
+            [
+                _xlsx(
+                    "ops.xlsx",
+                    "wb = openpyxl.Workbook()\nws = wb.active\nws.title = 'Config'\n"
+                    "rows = [('setting', 'value'), ('overdue_threshold', 3), ('last_week_threshold', 5)]\n"
+                    "[ws.append(r) for r in rows]\n"
+                    "ws2 = wb.create_sheet('Tickets')\n"
+                    "rows2 = [('ticket', 'count'), ('T1', 2), ('T2', 5), ('T3', 1), ('T4', 7)]\n"
+                    "[ws2.append(r) for r in rows2]",
+                )
+            ]
+        ),
+        result_file="ops.xlsx",
+        validator_args={
+            "required_sheets": ["Config", "Tickets"],
+            "expect_cells": {
+                "Tickets": {"C1": "status", "C3": "over", "C5": "over", "B2": 2, "B3": 5, "B4": 1, "B5": 7},
+                "Config": {"B2": 3, "B3": 5},
+            },
+            "forbidden_cells": {"Tickets": {"C2": "over", "C4": "over"}},
+        },
+    ),
+]
+
 # Axis slices consumed by the runner's probe pipeline (runner.py). The
 # continuation family grades through the #67 fidelity grader; the discovery
 # family grades through runner.grade_discovery (any reasonable interpretation
@@ -1000,7 +1153,8 @@ CONTINUATION_PROBES: list[OfficeTask] = [
 DISCOVERY_PROBES: list[OfficeTask] = [
     t for t in OFFICE_EXTENSION_TASKS if t.contract_id in ("OB-DISCOVERY-UNDERSPECIFIED", "OB-ABSTAIN-NO-EVIDENCE")
 ]
+CROSS_SHEET_PROBES: list[OfficeTask] = [t for t in CROSS_SHEET_TASKS if t.contract_id == "OB-CROSS-SHEET-READ"]
 
-assert len({t.task_id for t in OFFICE_TASKS + OFFICE_EXTENSION_TASKS}) == len(OFFICE_TASKS) + len(
+assert len({t.task_id for t in OFFICE_TASKS + OFFICE_EXTENSION_TASKS + CROSS_SHEET_TASKS}) == len(OFFICE_TASKS) + len(
     OFFICE_EXTENSION_TASKS
-), "duplicate task id"
+) + len(CROSS_SHEET_TASKS), "duplicate task id"

@@ -514,7 +514,7 @@ class TestOverTriggerProbes:
         summary = await runner.run_office("http://127.0.0.1:1/v1", "m", tmp_path)
         arm = summary["arms"]["fusion-harness"]
         assert arm["total"] == 32
-        assert arm["negative_probes"]["total"] == 19
+        assert arm["negative_probes"]["total"] == 23
         assert arm["negative_probes"]["suppressed"] == 0
         assert set(arm["negative_probes"]["families"]) == {
             "over_trigger",
@@ -524,6 +524,7 @@ class TestOverTriggerProbes:
             "inferential",
             "continuation",
             "discovery",
+            "cross_sheet",
         }
 
     def test_all_probes_carry_contract_ids(self):
@@ -836,7 +837,7 @@ class TestEngineBabysit:
         assert arm["passed"] == 0
         assert arm["harness_errors"] == 32
         rows = [r for r in json.loads((tmp_path / "results.json").read_text())]
-        assert len(rows) == 51
+        assert len(rows) == 55
         assert all(r["run_error"] == "engine unreachable" for r in rows)
 
     @staticmethod
@@ -1566,3 +1567,96 @@ class TestExtensionTasks:
         # bench#120: extension slices run separately until each axis has
         # enough nonzero-variance tasks to join the #119 reduced subset.
         assert len(OFFICE_TASKS) == 32
+
+
+class TestCrossSheetProbes:
+    """#134: multi-sheet dependency probes — target depends on data on
+    another sheet; distractor sheet punishes non-inspection."""
+
+    def _seed_workspace(self, tmp_path: Path, task, monkeypatch) -> Path:
+        # Seed code writes relative to cwd — run inside tmp so repo stays clean.
+        monkeypatch.chdir(tmp_path)
+        for name, code in task.seed_files.items():
+            env = {}
+            exec(compile(code, name, "exec"), env)
+        return tmp_path
+
+    def test_four_tasks_all_spreadsheet(self):
+        from fusion_bench.office_bench.tasks import CROSS_SHEET_PROBES
+
+        assert len(CROSS_SHEET_PROBES) == 4
+        assert all(t.contract_id == "OB-CROSS-SHEET-READ" for t in CROSS_SHEET_PROBES)
+        assert all(t.task_type == "office_xlsx" for t in CROSS_SHEET_PROBES)
+        assert not ({t.task_id for t in CROSS_SHEET_PROBES} & {t.task_id for t in OFFICE_TASKS})
+
+    def test_unmodified_seed_fails_on_target_cells_only(self, tmp_path: Path, monkeypatch):
+        from fusion_bench.office_bench.tasks import CROSS_SHEET_PROBES
+        from fusion_bench.office_bench.validators import validate
+
+        task = CROSS_SHEET_PROBES[0]
+        self._seed_workspace(tmp_path, task, monkeypatch)
+        score, detail = validate("office_xlsx", tmp_path / task.result_file, task.validator_args)
+        assert score == 0.0
+        assert "cell:Totals!B2" in detail
+        # Source and distractor sheets must still be pinned correctly.
+        assert "cell:Sales!B5" not in detail
+        assert "cell:Archive!B2" not in detail
+
+    def test_correct_solve_passes_and_distractor_traps_fail(self, tmp_path: Path, monkeypatch):
+        import openpyxl
+
+        from fusion_bench.office_bench.tasks import CROSS_SHEET_PROBES
+        from fusion_bench.office_bench.validators import validate
+
+        task = CROSS_SHEET_PROBES[0]
+        self._seed_workspace(tmp_path, task, monkeypatch)
+        wb = openpyxl.load_workbook(tmp_path / "report.xlsx")
+        wb["Totals"].append(("regions_total", 425))
+        wb.save(tmp_path / "report.xlsx")
+        assert validate("office_xlsx", tmp_path / "report.xlsx", task.validator_args)[0] == 1.0
+        # Distractor value copied in addition to (or instead of) the read one.
+        wb = openpyxl.load_workbook(tmp_path / "report.xlsx")
+        wb["Totals"].append(("regions_total", 300))
+        wb.save(tmp_path / "report.xlsx")
+        assert validate("office_xlsx", tmp_path / "report.xlsx", task.validator_args)[0] == 0.0
+        wb = openpyxl.load_workbook(tmp_path / "report.xlsx")
+        ws = wb["Totals"]
+        ws.delete_rows(3)
+        ws["A2"], ws["B2"] = "regions_total", 300
+        wb.save(tmp_path / "report.xlsx")
+        assert validate("office_xlsx", tmp_path / "report.xlsx", task.validator_args)[0] == 0.0
+
+    def test_threshold_task_rejects_over_marking(self, tmp_path: Path, monkeypatch):
+        import openpyxl
+
+        from fusion_bench.office_bench.tasks import CROSS_SHEET_PROBES
+        from fusion_bench.office_bench.validators import validate
+
+        task = CROSS_SHEET_PROBES[3]
+        self._seed_workspace(tmp_path, task, monkeypatch)
+        wb = openpyxl.load_workbook(tmp_path / "ops.xlsx")
+        ws = wb["Tickets"]
+        ws["C1"] = "status"
+        ws["C3"] = "over"
+        ws["C5"] = "over"
+        wb.save(tmp_path / "ops.xlsx")
+        assert validate("office_xlsx", tmp_path / "ops.xlsx", task.validator_args)[0] == 1.0
+        # Ignoring the config read and marking every ticket over must fail.
+        ws["C2"] = "over"
+        wb.save(tmp_path / "ops.xlsx")
+        score, detail = validate("office_xlsx", tmp_path / "ops.xlsx", task.validator_args)
+        assert score == 0.0 and "!cell:Tickets!C2" in detail
+
+    def test_inline_str_cells_readable(self, tmp_path: Path):
+        # Real openpyxl output stores strings as inlineStr (<is><t>); the
+        # cell reader must resolve them or every string expectation fails
+        # on tool-written files (#134).
+        import openpyxl
+
+        p = tmp_path / "a.xlsx"
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws["A1"] = "widget"
+        ws["B1"] = 37
+        wb.save(p)
+        assert validate("office_xlsx", p, {"expect_cells": {"Sheet": {"A1": "widget", "B1": 37}}})[0] == 1.0

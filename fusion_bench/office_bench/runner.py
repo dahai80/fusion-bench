@@ -28,6 +28,7 @@ from ..harness_bench.tasks import HarnessTask
 from .boundary import write_boundary
 from .tasks import (
     CONTINUATION_PROBES,
+    CROSS_SHEET_PROBES,
     DISCOVERY_PROBES,
     FIDELITY_PROBES,
     INFERENTIAL_PROBES,
@@ -716,6 +717,9 @@ async def run_office(
         # #120 coverage axes: work continuation + requirement discovery.
         ("continuation", CONTINUATION_PROBES, "fidelity"),
         ("discovery", DISCOVERY_PROBES, "discovery"),
+        # #134: cross-sheet reads — the target depends on data on another
+        # sheet; expect_cells pins target + source + distractor sheets.
+        ("cross_sheet", CROSS_SHEET_PROBES, "validator"),
     ]
     for family, probe_tasks, grader_kind in probe_batches:
         await _run_probe_family(
