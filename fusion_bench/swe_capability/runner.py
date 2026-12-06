@@ -513,7 +513,13 @@ def evaluate_patches(
     (workdir / "logs").mkdir(parents=True, exist_ok=True)
     (workdir / "repos").mkdir(parents=True, exist_ok=True)
     _preclone_repos(workdir / "repos", subset)
-    _prebuild_instance_images(workdir, load_source_rows(subset, sources_dir))
+    # Pre-build only the subset's instances: load_source_rows indexes every
+    # row in the pinned source files, but a weekly slice (headtohead W49)
+    # uses 10 of 50 — building the rest burned ~20 min/arm of failing
+    # buildkit attempts on images the harness never runs.
+    subset_ids = {inst["instance_id"] for inst in subset["instances"]}
+    all_rows = load_source_rows(subset, sources_dir)
+    _prebuild_instance_images(workdir, {k: v for k, v in all_rows.items() if k in subset_ids})
     config = {
         "mode": "evaluation",
         "workdir": str(workdir),
