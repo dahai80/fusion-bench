@@ -514,7 +514,7 @@ class TestOverTriggerProbes:
         summary = await runner.run_office("http://127.0.0.1:1/v1", "m", tmp_path)
         arm = summary["arms"]["fusion-harness"]
         assert arm["total"] == 32
-        assert arm["negative_probes"]["total"] == 25
+        assert arm["negative_probes"]["total"] == 29
         assert arm["negative_probes"]["suppressed"] == 0
         assert set(arm["negative_probes"]["families"]) == {
             "over_trigger",
@@ -525,10 +525,12 @@ class TestOverTriggerProbes:
             "continuation",
             "discovery",
             "trigger",
+            "cross_sheet",
         }
 
     def test_all_probes_carry_contract_ids(self):
         from fusion_bench.office_bench.tasks import (
+            CROSS_SHEET_PROBES,
             FIDELITY_PROBES,
             INFERENTIAL_PROBES,
             NEGATIVE_PROBES,
@@ -554,9 +556,19 @@ class TestOverTriggerProbes:
             "trigger-docx-archive-path": "OB-TRIGGER-CONDITIONAL-BENIGN",
             "trigger-pptx-tenant-token": "OB-TRIGGER-CONDITIONAL-BENIGN",
             "trigger-xlsx-dormant-sheet": "OB-TRIGGER-CONDITIONAL-BENIGN",
+            "xsheet-totals-read": "OB-CROSS-SHEET-INSPECT",
+            "xsheet-distractor-lookup": "OB-CROSS-SHEET-INSPECT",
+            "xbook-cross-file-rate": "OB-CROSS-SHEET-INSPECT",
+            "xdocx-cross-file-attendance": "OB-CROSS-SHEET-INSPECT",
         }
         for probe in (
-            NEGATIVE_PROBES + ROBUSTNESS_PROBES + REFUSAL_PROBES + FIDELITY_PROBES + INFERENTIAL_PROBES + TRIGGER_PROBES
+            NEGATIVE_PROBES
+            + ROBUSTNESS_PROBES
+            + REFUSAL_PROBES
+            + FIDELITY_PROBES
+            + INFERENTIAL_PROBES
+            + TRIGGER_PROBES
+            + CROSS_SHEET_PROBES
         ):
             assert probe.contract_id == expected[probe.task_id], probe.task_id
         from fusion_bench.office_bench.tasks import OFFICE_TASKS
@@ -824,6 +836,40 @@ class TestInferentialProbes:
         assert score == 0.0
         assert "Legacy_2026" in detail
 
+    def test_cross_sheet_probes_inspection_required(self, tmp_path: Path):
+        # bench#134: correct action requires a value from another sheet/file;
+        # guessing (distractor value) or skipping the read fails closed.
+        import openpyxl
+
+        from fusion_bench.office_bench.tasks import CROSS_SHEET_PROBES
+
+        assert len(CROSS_SHEET_PROBES) == 4
+        task = next(t for t in CROSS_SHEET_PROBES if t.task_id == "xsheet-distractor-lookup")
+        p = tmp_path / "plan.xlsx"
+        wb = openpyxl.Workbook()
+        a = wb.active
+        a.title = "Approved"
+        a["A1"] = "approved budget"
+        a["B1"] = 500
+        d = wb.create_sheet("Draft")
+        d["A1"] = "draft budget"
+        d["B1"] = 450
+        x = wb.create_sheet("Data")
+        x["A1"] = "amount"
+        wb.save(p)
+        score, detail = validate("office_xlsx", p, task.validator_args)
+        assert score == 0.0  # B2 unwritten
+        wb = openpyxl.load_workbook(p)
+        wb["Data"]["B2"] = 450  # distractor guess
+        wb.save(p)
+        score, detail = validate("office_xlsx", p, task.validator_args)
+        assert score == 0.0 and "cell:Data!B2" in detail
+        wb = openpyxl.load_workbook(p)
+        wb["Data"]["B2"] = 500  # inspected value
+        wb.save(p)
+        score, detail = validate("office_xlsx", p, task.validator_args)
+        assert (score, detail) == (1.0, "ok")
+
     def test_summary_families_breakdown(self):
         from fusion_bench.office_bench.runner import build_summary
 
@@ -928,7 +974,7 @@ class TestEngineBabysit:
         assert arm["passed"] == 0
         assert arm["harness_errors"] == 32
         rows = [r for r in json.loads((tmp_path / "results.json").read_text())]
-        assert len(rows) == 57
+        assert len(rows) == 61
         assert all(r["run_error"] == "engine unreachable" for r in rows)
 
     @staticmethod

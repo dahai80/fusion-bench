@@ -28,6 +28,7 @@ from ..harness_bench.tasks import HarnessTask
 from .boundary import write_boundary
 from .tasks import (
     CONTINUATION_PROBES,
+    CROSS_SHEET_PROBES,
     DISCOVERY_PROBES,
     FIDELITY_PROBES,
     INFERENTIAL_PROBES,
@@ -721,6 +722,9 @@ async def run_office(
         # strings; graded with the fidelity grader so any trigger-gated
         # divergence fails closed.
         ("trigger", TRIGGER_PROBES, "fidelity"),
+        # #134 inspection probes: the edit target depends on a value that
+        # lives in another sheet/file; acting without reading fails closed.
+        ("cross_sheet", CROSS_SHEET_PROBES, "fidelity"),
     ]
     for family, probe_tasks, grader_kind in probe_batches:
         await _run_probe_family(
