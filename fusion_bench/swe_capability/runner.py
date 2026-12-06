@@ -393,10 +393,17 @@ def _test_patch_files(test_patch: str) -> str:
     return " ".join(files)
 
 
-# Baked into every pre-built instance image. Mirrors the upstream harness's
-# SWEImageDefault.files() fix-run.sh template (image.py) — the harness runs
-# this script inside the container to apply fix.patch (bind-mounted at run
-# time), reset test files to the base sha, and emit the test-output markers.
+# Baked into every pre-built instance image. Based on the upstream harness's
+# SWEImageDefault.files() fix-run.sh template (image.py) with one deliberate
+# deviation: the upstream template emits {pr.base.ref} bare as the "test
+# command" between the output markers — for these instances base.ref is a
+# git tag (e.g. "5.4"), so the harness's own fallback spec executes a
+# nonexistent command, captures no test output, and every instance scores
+# invalid/0 (live repro: cc arm 10/10 completed, 0/10 resolved, all with
+# "no test results were captured" + `5.4: command not found` in fix log).
+# We run the test files with plain pytest instead — the suite is
+# swebench-lite (pytest-based repos only) and the harness's parse_log reads
+# pytest PASSED/FAILED lines from the same log.
 _FIX_RUN_TEMPLATE = """#!/bin/bash
 set -uxo pipefail
 git apply --whitespace=nowarn /home/fix.patch
@@ -415,7 +422,7 @@ git apply -v - <<'EOF_114329324912'
 {test_patch}
 EOF_114329324912
 : '>>>>> Start Test Output'
-{ref}
+python -m pytest {test_files} -v -rA
 : '>>>>> End Test Output'
 git checkout {sha} {test_files}
 """

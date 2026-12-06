@@ -69,6 +69,20 @@ def run_agent(
     )
     duration = time.monotonic() - started
     if result.returncode != 0:
+        # Dump the agent's full output for post-mortem — the error tail alone
+        # was undiagnosable (fc-local-27b exited 1 with only the provider log
+        # line on stderr; the actual failure text never reached the tail).
+        log_dir = workspace.parent / "agent-logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(UTC).strftime("%H%M%S")
+        (log_dir / f"{stamp}-exit{result.returncode}.stderr.log").write_text(result.stderr or "", encoding="utf-8")
+        (log_dir / f"{stamp}-exit{result.returncode}.stdout.log").write_text(result.stdout or "", encoding="utf-8")
+        logger.error(
+            "agent %s exited %s; full stderr/stdout dumped to %s",
+            " ".join(cmd),
+            result.returncode,
+            log_dir,
+        )
         raise RuntimeError(f"agent {' '.join(cmd)} exited {result.returncode}: {result.stderr.strip()[-300:]}")
     patch = _git_diff(workspace.parent / "pristine", workspace)
     if not patch.strip():

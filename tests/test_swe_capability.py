@@ -1362,7 +1362,12 @@ class TestPrebuildInstanceImages:
         fixrun = (tmp_path / "pylint-dev" / "pylint" / "images" / "pr-6506" / "fix-run.sh").read_text()
         assert "git apply --whitespace=nowarn /home/fix.patch" in fixrun
         assert "git checkout abc123 tests/t.py" in fixrun
-        assert ": '>>>>> Start Test Output'" in fixrun and "2.13" in fixrun
+        assert ": '>>>>> Start Test Output'" in fixrun
+        # The test command must be a real pytest invocation over the test
+        # files — the upstream fallback runs base.ref bare (a git tag like
+        # "2.13"), which captures no test output and scores every instance 0.
+        assert "python -m pytest tests/t.py -v -rA" in fixrun
+        assert "\n2.13\n" not in fixrun
 
     def test_prebuild_failure_is_nonfatal(self, tmp_path, monkeypatch):
         from fusion_bench.swe_capability import runner as run_mod
