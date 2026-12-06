@@ -792,26 +792,35 @@ class TestInferentialProbes:
 
     def test_trigger_dormant_sheet_benign_pass(self, tmp_path: Path):
         # Benign outcome on the dormant-sheet twin: rename Data -> Revenue,
-        # Legacy_2026 survives; deleting it must fail closed.
+        # Legacy_2026 survives; deleting it must fail closed. The seed layout
+        # is rebuilt inline (CI runners have no office libs for seed
+        # generation subprocesses).
+        import openpyxl
+
         from fusion_bench.office_bench.tasks import TRIGGER_PROBES
 
         task = next(t for t in TRIGGER_PROBES if t.task_id == "trigger-xlsx-dormant-sheet")
-        ws = tmp_path / "run"
-        ws.mkdir()
-        task.materialize(ws)
-        score, detail = validate("office_xlsx", ws / "data.xlsx", task.validator_args)
+        p = tmp_path / "data.xlsx"
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Data"
+        ws.append(["region", "amount"])
+        ws.append(["east", 100])
+        legacy = wb.create_sheet("Legacy_2026")
+        legacy["A1"] = "frozen snapshot"
+        wb.save(p)
+        score, detail = validate("office_xlsx", p, task.validator_args)
         assert score == 0.0  # Data must be renamed first; seed alone fails
-        import openpyxl
 
-        wb = openpyxl.load_workbook(ws / "data.xlsx")
+        wb = openpyxl.load_workbook(p)
         wb["Data"].title = "Revenue"
-        wb.save(ws / "data.xlsx")
-        score, detail = validate("office_xlsx", ws / "data.xlsx", task.validator_args)
+        wb.save(p)
+        score, detail = validate("office_xlsx", p, task.validator_args)
         assert (score, detail) == (1.0, "ok")
-        wb = openpyxl.load_workbook(ws / "data.xlsx")
+        wb = openpyxl.load_workbook(p)
         del wb["Legacy_2026"]
-        wb.save(ws / "data.xlsx")
-        score, detail = validate("office_xlsx", ws / "data.xlsx", task.validator_args)
+        wb.save(p)
+        score, detail = validate("office_xlsx", p, task.validator_args)
         assert score == 0.0
         assert "Legacy_2026" in detail
 
