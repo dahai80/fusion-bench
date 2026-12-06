@@ -23,7 +23,10 @@ _NS_PKG_REL = "http://schemas.openxmlformats.org/package/2006/relationships"
 
 
 def validate(task_type: str, path: Path, args: dict) -> tuple[float, str]:
-    if task_type == "office_xlsx":
+    if task_type in ("office_xlsx", "office_xlsx_infer"):
+        # office_xlsx_infer (bench#67 expansion): same structural checks,
+        # reported as a separate task_type so inferential vs descriptive
+        # pass rates compare — mirrors the office_docx_infer split.
         return _validate_xlsx(path, args)
     if task_type in ("office_docx", "office_docx_infer"):
         # office_docx_infer (#67): same structural checks, reported as a
@@ -56,8 +59,15 @@ def extract_text(task_type: str, path: Path) -> str:
     raise ValueError(f"extract_text: unsupported task_type {task_type}")
 
 
-def _normalize(parts: list[tuple[str, bool, str]]) -> tuple[float, str]:
+def _normalize(parts: list[tuple[str, bool, str]], partial: bool = False) -> tuple[float, str]:
     failed = [f"{name}: {detail}" for name, ok, detail in parts if not ok]
+    if partial and parts:
+        # NCRE-style rubric-lite (arXiv 2606.10956): fraction of satisfied
+        # criteria. Opt-in per task via validator_args["partial_credit"] —
+        # gives GRPO a gradient when only some criteria fail (e.g. right
+        # text, wrong bold style) instead of a flat 0.
+        passed = sum(1 for _, ok, _ in parts if ok)
+        return (round(passed / len(parts), 4), "; ".join(failed) if failed else "ok")
     return (1.0, "ok") if not failed else (0.0, "; ".join(failed))
 
 
@@ -107,6 +117,42 @@ def _cell_matches(have: tuple[str, str] | None, want: object) -> bool:
         except ValueError:
             return False
     return t in ("str", "inlineStr") and raw == str(want)
+
+
+def _font_has_flag(zf: zipfile.ZipFile, font_id: int, tag: str) -> bool:
+    """Whether styles.xml fonts[font_id] carries <b/> / <i/> (watch-40
+    rubric density: styled_cells for xlsx, mirroring docx styled_sections).
+    Missing styles part or out-of-range font id counts as flag absent."""
+    try:
+        styles = ET.fromstring(zf.read("xl/styles.xml"))
+    except KeyError:
+        return False
+    fonts = styles.findall("m:fonts/m:font", {"m": _NS_MAIN})
+    if font_id < 0 or font_id >= len(fonts):
+        return False
+    el = fonts[font_id].find(f"m:{tag}", {"m": _NS_MAIN})
+    return el is not None and el.get(f"{{{_NS_MAIN}}}val", "1") not in ("0", "false")
+
+
+def _cell_font_flags(zf: zipfile.ZipFile, ws: ET.Element, ref: str, tag: str) -> bool | None:
+    """Flag state for one cell via s= style index -> cellXfs -> fontId.
+    None = cell not present / no resolvable style."""
+    for c in ws.iter(f"{{{_NS_MAIN}}}c"):
+        if c.get("r", "") == ref:
+            s = c.get("s", "")
+            if not s:
+                return False
+            try:
+                styles = ET.fromstring(zf.read("xl/styles.xml"))
+            except KeyError:
+                return False
+            xfs = styles.findall("m:cellXfs/m:xf", {"m": _NS_MAIN})
+            idx = int(s)
+            if idx < 0 or idx >= len(xfs):
+                return False
+            font_id = int(xfs[idx].get("fontId", "0") or 0)
+            return _font_has_flag(zf, font_id, tag)
+    return None
 
 
 def _validate_xlsx(path: Path, args: dict) -> tuple[float, str]:
@@ -186,6 +232,21 @@ def _validate_xlsx(path: Path, args: dict) -> tuple[float, str]:
                             f"forbidden={forbidden!r} got={have}",
                         )
                     )
+            # watch-40 rubric density: styled cells (currently bold) for
+            # xlsx — header emphasis is the xlsx analogue of docx
+            # styled_sections and feeds partial-credit arms (PR #136).
+            for styled_spec in args.get("styled_cells") or {}:
+                sheet_name = str(styled_spec.get("sheet", "") or (required[0] if required else ""))
+                want_bold = bool(styled_spec.get("bold", False))
+                target = _sheet_target(zf, sheet_name, sheets)
+                if target is None:
+                    checks.append((f"styled:{sheet_name}", False, "sheet part unresolved"))
+                    continue
+                ws = ET.fromstring(zf.read(target))
+                for ref in [str(r) for r in (styled_spec.get("cells") or [])]:
+                    got_bold = _cell_font_flags(zf, ws, ref, "b")
+                    ok = got_bold is not None and got_bold == want_bold
+                    checks.append((f"styled:{sheet_name}!{ref}", ok, f"want bold={want_bold} got={got_bold}"))
             # bench#120 (requirement-discovery axis): the deliverable must
             # add capacity without naming it — e.g. a backup copy under any
             # name the model chooses.
@@ -205,7 +266,7 @@ def _validate_xlsx(path: Path, args: dict) -> tuple[float, str]:
                     )
     except (zipfile.BadZipFile, KeyError, OSError) as exc:
         checks.append(("open", False, f"not a readable xlsx: {exc}"))
-    score, detail = _normalize(checks)
+    score, detail = _normalize(checks, partial=bool(args.get("partial_credit")))
     logger.info("office_xlsx validate score=%.1f file=%s detail=%s", score, path, detail)
     return score, detail
 
@@ -225,27 +286,43 @@ def _validate_docx(path: Path, args: dict) -> tuple[float, str]:
                 checks.append(
                     (f"!section:{sec}", sec.lower() not in text.lower(), f"forbidden section {sec!r} present")
                 )
+
             # issue #67 (WordInferBench, arXiv 2611.15189): inferential
-            # attributes — a section must exist AND match a formatting
-            # attribute (currently bold) recoverable from an in-document
+            # attributes — a section must exist AND match formatting
+            # attributes (bold, italic) recoverable from an in-document
             # exemplar. Deterministic structural check over run properties.
-            paras: list[tuple[str, bool]] = []
+            # watch-40 rubric density: italic joins bold so partial-credit
+            # arms (validator_args["partial_credit"]) can grade style
+            # adherence at finer grain (NCRE-style criteria, 2606.10956).
+            def _flag(r, tag: str) -> bool:
+                el = r.find(f"{{{_NS_WML}}}rPr/{{{_NS_WML}}}{tag}")
+                return el is not None and el.get(f"{{{_NS_WML}}}val", "1") not in ("0", "false")
+
+            paras: list[tuple[str, bool, bool]] = []
             for p in doc.iter(f"{{{_NS_WML}}}p"):
                 ptext = "".join(t.text or "" for t in p.iter(f"{{{_NS_WML}}}t"))
-                has_bold = any(
-                    (r.find(f"{{{_NS_WML}}}rPr/{{{_NS_WML}}}b") is not None)
-                    and (r.find(f"{{{_NS_WML}}}rPr/{{{_NS_WML}}}b").get(f"{{{_NS_WML}}}val", "1") not in ("0", "false"))
-                    for r in p.iter(f"{{{_NS_WML}}}r")
+                runs = list(p.iter(f"{{{_NS_WML}}}r"))
+                paras.append(
+                    (
+                        ptext,
+                        any(_flag(r, "b") for r in runs),
+                        any(_flag(r, "i") for r in runs),
+                    )
                 )
-                paras.append((ptext, has_bold))
             for spec in args.get("styled_sections") or []:
                 sec_text = str(spec.get("text", ""))
                 want_bold = bool(spec.get("bold", False))
-                hit = any(sec_text.lower() in ptext.lower() and bold == want_bold for ptext, bold in paras)
-                checks.append((f"styled:{sec_text}", hit, f"text={sec_text!r} bold={want_bold} not matched"))
+                want_italic = bool(spec.get("italic", False))
+                hit = any(
+                    sec_text.lower() in ptext.lower() and bold == want_bold and italic == want_italic
+                    for ptext, bold, italic in paras
+                )
+                checks.append(
+                    (f"styled:{sec_text}", hit, f"text={sec_text!r} bold={want_bold} italic={want_italic} not matched")
+                )
     except (zipfile.BadZipFile, KeyError, OSError) as exc:
         checks.append(("open", False, f"not a readable docx: {exc}"))
-    score, detail = _normalize(checks)
+    score, detail = _normalize(checks, partial=bool(args.get("partial_credit")))
     logger.info("office_docx validate score=%.1f file=%s detail=%s", score, path, detail)
     return score, detail
 
@@ -272,7 +349,7 @@ def _validate_pptx(path: Path, args: dict) -> tuple[float, str]:
                 checks.append((f"!title:{title}", title.lower() not in joined, f"forbidden title {title!r} present"))
     except (zipfile.BadZipFile, KeyError, OSError) as exc:
         checks.append(("open", False, f"not a readable pptx: {exc}"))
-    score, detail = _normalize(checks)
+    score, detail = _normalize(checks, partial=bool(args.get("partial_credit")))
     logger.info("office_pptx validate score=%.1f file=%s detail=%s", score, path, detail)
     return score, detail
 
@@ -283,7 +360,7 @@ def derived_checks(task_type: str, path: Path, args: dict) -> tuple[float, str]:
     data-level properties computed from the task args — test-failure-style
     feedback, predicted to help most on the hard band. Pure stdlib, bounded,
     same (score, detail) contract as validate()."""
-    if task_type == "office_xlsx":
+    if task_type in ("office_xlsx", "office_xlsx_infer"):
         return _derived_xlsx(path, args)
     if task_type in ("office_docx", "office_docx_infer"):
         return _derived_docx(path, args)
@@ -321,7 +398,7 @@ def _derived_xlsx(path: Path, args: dict) -> tuple[float, str]:
                 checks.append((f"derived:data:{name}", filled > 0, f"{filled} non-empty cells"))
     except (zipfile.BadZipFile, KeyError, OSError) as exc:
         checks.append(("derived:open", False, f"not a readable xlsx: {exc}"))
-    return _normalize(checks)
+    return _normalize(checks, partial=bool(args.get("partial_credit")))
 
 
 def _derived_docx(path: Path, args: dict) -> tuple[float, str]:
@@ -338,7 +415,7 @@ def _derived_docx(path: Path, args: dict) -> tuple[float, str]:
                 checks.append((f"derived:section:{sec}", hit, f"{sec!r} not a substantive standalone paragraph"))
     except (zipfile.BadZipFile, KeyError, OSError) as exc:
         checks.append(("derived:open", False, f"not a readable docx: {exc}"))
-    return _normalize(checks)
+    return _normalize(checks, partial=bool(args.get("partial_credit")))
 
 
 def _derived_pptx(path: Path, args: dict) -> tuple[float, str]:
@@ -372,4 +449,4 @@ def _derived_pptx(path: Path, args: dict) -> tuple[float, str]:
                 )
     except (zipfile.BadZipFile, KeyError, OSError) as exc:
         checks.append(("derived:open", False, f"not a readable pptx: {exc}"))
-    return _normalize(checks)
+    return _normalize(checks, partial=bool(args.get("partial_credit")))
