@@ -1786,3 +1786,135 @@ class TestPartialCredit:
         score, detail = validate("office_xlsx", p, {"partial_credit": True})
         assert score == 0.0
         assert "not a readable xlsx" in detail
+
+
+class TestBonAgreement:
+    """watch-40 (arXiv 2611.26069 SheetAlign): execution-consistency
+    episode selection — pick the episode whose resulting workspace state
+    agrees with the majority; judge-free (Rule 5), fallback to best."""
+
+    @staticmethod
+    def _row(score, harness_error=False):
+        return {"score": score, "passed": score >= 1.0, "verify_detail": "d", "harness_error": harness_error}
+
+    def test_fingerprint_distinguishes_content(self, tmp_path):
+        from fusion_bench.office_bench.runner import _episode_state_fingerprint
+
+        w1 = tmp_path / "a"
+        w2 = tmp_path / "b"
+        w3 = tmp_path / "c"
+        for w in (w1, w2, w3):
+            w.mkdir()
+        (w1 / "out.xlsx").write_bytes(b"same")
+        (w2 / "out.xlsx").write_bytes(b"same")
+        (w3 / "out.xlsx").write_bytes(b"different")
+        f1 = _episode_state_fingerprint(w1)
+        assert f1 == _episode_state_fingerprint(w2)
+        assert f1 != _episode_state_fingerprint(w3)
+        assert _episode_state_fingerprint(tmp_path / "missing") == ""
+
+    def test_agreement_prefers_majority_state(self, tmp_path):
+        from fusion_bench.office_bench.runner import _select_bon_episode
+
+        ws = [tmp_path / f"w{i}" for i in range(3)]
+        for w in ws:
+            w.mkdir()
+        (ws[0] / "out.xlsx").write_bytes(b"unique")
+        for w in ws[1:]:
+            (w / "out.xlsx").write_bytes(b"majority")
+        rows = [self._row(1.0), self._row(0.0), self._row(0.0)]
+        pick = _select_bon_episode(rows, ws, "agreement")
+        # Episode 0 has the higher score but a unique state; the majority
+        # group wins even though its best member scores 0.
+        assert pick is rows[1]
+        assert pick["bon_select"] == "agreement:2/3"
+
+    def test_agreement_falls_back_when_all_distinct(self, tmp_path):
+        from fusion_bench.office_bench.runner import _select_bon_episode
+
+        ws = []
+        for i, content in enumerate((b"x", b"y", b"z")):
+            w = tmp_path / f"w{i}"
+            w.mkdir()
+            (w / "out.xlsx").write_bytes(content)
+            ws.append(w)
+        rows = [self._row(0.0), self._row(1.0), self._row(0.0)]
+        pick = _select_bon_episode(rows, ws, "agreement")
+        assert pick is rows[1]
+        assert pick["bon_select"] == "best-fallback"
+
+    def test_agreement_skips_harness_error(self, tmp_path):
+        from fusion_bench.office_bench.runner import _select_bon_episode
+
+        ws = [tmp_path / f"w{i}" for i in range(3)]
+        for w in ws:
+            w.mkdir()
+        (ws[0] / "out.xlsx").write_bytes(b"err")
+        for w in ws[1:]:
+            (w / "out.xlsx").write_bytes(b"majority")
+        rows = [self._row(1.0, harness_error=True), self._row(0.0), self._row(0.0)]
+        pick = _select_bon_episode(rows, ws, "agreement")
+        assert pick is rows[1]
+        assert pick["bon_select"] == "agreement:2/2"
+
+    def test_best_mode_ignores_workspaces(self, tmp_path):
+        from fusion_bench.office_bench.runner import _select_bon_episode
+
+        rows = [self._row(0.0), self._row(1.0)]
+        ws = [tmp_path / "nope1", tmp_path / "nope2"]
+        assert _select_bon_episode(rows, ws, "best") is rows[1]
+
+    @pytest.mark.asyncio
+    async def test_end_to_end_agreement_and_workspace_naming(self, tmp_path, monkeypatch):
+        # watch-40 fix: repeat=1 + bon>1 must give each episode its own
+        # workspace (previously all episodes clobbered one dir).
+        from fusion_bench.office_bench import runner
+
+        state = {"call": 0}
+        # 3 episodes on one task: episodes 1,2 write identical state and
+        # pass; episode 0 writes a unique state and fails.
+        outcomes = [(False, b"unique"), (True, b"majority"), (True, b"majority")]
+
+        class FakeResult:
+            error = None
+            llm_calls = 1
+            wall_s = 1.0
+            actions: list = []
+            steps = 1
+            tokens_in = 100
+            tokens_out = 10
+
+        class FakeFusionHarnessRunner:
+            def __init__(self, *a, **kw):
+                pass
+
+            async def run(self, task, workspace):
+                return FakeResult()
+
+        def fake_grade(self, workspace):
+            ok, content = outcomes[min(state["call"], 2)]
+            state["call"] += 1
+            workspace.mkdir(parents=True, exist_ok=True)
+            (workspace / "out.xlsx").write_bytes(content)
+            return (1.0, "ok") if ok else (0.0, "fail")
+
+        monkeypatch.setattr(runner, "ModelClient", lambda **kw: object())
+        monkeypatch.setattr(runner, "RetryingClient", lambda *a, **kw: object())
+        monkeypatch.setattr(runner, "FusionHarnessRunner", FakeFusionHarnessRunner)
+        monkeypatch.setattr(runner, "ensure_engine", lambda url, babysit=False: True)
+        monkeypatch.setattr(runner.OfficeTask, "materialize", lambda self, ws: None)
+        monkeypatch.setattr(runner.OfficeTask, "grade", fake_grade)
+
+        summary = await runner.run_office(
+            "http://engine/v1", "m", tmp_path, limit=1, best_of_n=3, bon_select="agreement"
+        )
+        rows = json.loads((tmp_path / "results.json").read_text())
+        core = [r for r in rows if not r.get("negative_probe")]
+        assert len(core) == 1
+        # Workspace isolation fix: three distinct episode dirs.
+        # Probe families also create workspaces; check only this task's.
+        ws_dirs = sorted(p.name for p in (tmp_path / "workspaces").iterdir() if p.name.startswith("xlsx-total-formula"))
+        assert ws_dirs == ["xlsx-total-formula-r0", "xlsx-total-formula-r1", "xlsx-total-formula-r2"]
+        assert core[0]["passed"] is True
+        assert core[0]["bon_select"] == "agreement:2/3"
+        assert summary["arms"]["fusion-harness"]["best_of_n"]["passed_best"] == 1
