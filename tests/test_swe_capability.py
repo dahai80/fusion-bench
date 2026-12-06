@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -1205,3 +1206,58 @@ class TestEvaluateDatasetFilter:
         monkeypatch.setattr(run_mod.subprocess, "run", fake_run)
         run_mod.evaluate_patches(subset_path, src, tmp_path / "p.jsonl", tmp_path / "cfg")
         assert captured["dataset_files"] == [str((src / "go__a__b_dataset.jsonl").resolve())]
+
+
+class TestDockerPlatformShim:
+    def test_harness_subprocess_env_injects_shim_path(self, tmp_path, monkeypatch):
+        # evaluate_patches must inject the docker_shim dir into the harness
+        # subprocess PYTHONPATH so amd64 base images build on arm64 hosts
+        # (containerd store re-resolves manifests on platform mismatch).
+        from fusion_bench.swe_capability import runner as run_mod
+
+        src = tmp_path / "src"
+        src.mkdir()
+        (src / "go__a__b_dataset.jsonl").write_text(
+            json.dumps({"org": "a", "repo": "b", "number": 1, "fix_patch": "diff"}) + "\n"
+        )
+        subset = {
+            "instances": [
+                {"instance_id": "a__b-1", "lang": "go", "repo": "b", "source_file": "go__a__b_dataset.jsonl"}
+            ],
+            "sources": [{"lang": "go", "file": "go__a__b_dataset.jsonl"}],
+        }
+        subset_path = tmp_path / "subset.json"
+        subset_path.write_text(json.dumps(subset))
+        captured = {}
+
+        def fake_run(cmd, **kwargs):
+            captured["env"] = kwargs["env"]
+            out = tmp_path / "cfg" / "output"
+            (out / "final_report.json").write_text(json.dumps({"resolved_ids": []}))
+            return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+        monkeypatch.setattr(run_mod, "require_docker", lambda: None)
+        monkeypatch.setattr(run_mod, "_preclone_repos", lambda *a, **k: [])
+        monkeypatch.setattr(run_mod.subprocess, "run", fake_run)
+        fake_harness = tmp_path / "msw" / "multi_swe_bench" / "harness"
+        fake_harness.mkdir(parents=True)
+        monkeypatch.setenv("FUSION_MSW_HARNESS", str(tmp_path / "msw"))
+        monkeypatch.setenv("PYTHONPATH", "/pre/existing")
+        run_mod.evaluate_patches(subset_path, src, tmp_path / "p.jsonl", tmp_path / "cfg")
+        shim_dir = str(Path(run_mod.__file__).resolve().parent / "docker_shim")
+        assert captured["env"]["PYTHONPATH"].startswith(shim_dir)
+        assert "/pre/existing" in captured["env"]["PYTHONPATH"]
+
+    def test_shim_pins_build_platform(self):
+        # The shim itself must exist and pin docker api.build to linux/amd64.
+        shim = (
+            Path(__file__).resolve().parent.parent
+            / "fusion_bench"
+            / "swe_capability"
+            / "docker_shim"
+            / "sitecustomize.py"
+        )
+        assert shim.is_file()
+        source = shim.read_text(encoding="utf-8")
+        assert 'BUILD_PLATFORM = "linux/amd64"' in source
+        assert 'kwargs.setdefault("platform", BUILD_PLATFORM)' in source

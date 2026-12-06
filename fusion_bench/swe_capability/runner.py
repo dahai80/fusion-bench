@@ -434,9 +434,19 @@ def evaluate_patches(
     }
     config_path = workdir / "config.json"
     config_path.write_text(json.dumps(config, indent=2), encoding="utf-8")
+    # The upstream harness builds amd64-only swebench base images on an arm64
+    # host; with the containerd image store BuildKit re-resolves the manifest
+    # from the registry on platform mismatch and fails. Inject the platform
+    # shim via PYTHONPATH so the third-party harness itself stays untouched.
+    harness_env = dict(os.environ)
+    shim_dir = str(Path(__file__).resolve().parent / "docker_shim")
+    harness_env["PYTHONPATH"] = (
+        shim_dir + os.pathsep + harness_env["PYTHONPATH"] if harness_env.get("PYTHONPATH") else shim_dir
+    )
     result = subprocess.run(
         [sys.executable, "-m", "multi_swe_bench.harness.run_evaluation", "--config", str(config_path)],
         cwd=repo,
+        env=harness_env,
         capture_output=True,
         text=True,
         timeout=86400,
