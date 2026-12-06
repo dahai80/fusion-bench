@@ -492,6 +492,50 @@ def _aggregate_repeats(rows: list[dict]) -> dict:
     return agg
 
 
+def _episode_state_fingerprint(workspace: Path) -> str:
+    """Content fingerprint of an episode workspace (watch-40, arXiv
+    2611.26069 execution consistency). Seeds are materialized identically
+    per episode, so the fingerprint is dominated by the produced files;
+    missing workspace hashes as empty string and never wins a majority."""
+    import hashlib
+
+    h = hashlib.sha256()
+    if not workspace.is_dir():
+        return ""
+    for p in sorted(workspace.rglob("*")):
+        if not p.is_file():
+            continue
+        h.update(str(p.relative_to(workspace)).encode("utf-8"))
+        h.update(p.read_bytes())
+    return h.hexdigest()
+
+
+def _select_bon_episode(rows: list[dict], workspaces: list[Path], mode: str) -> dict:
+    """Pick the reported episode for best-of-N. mode='best' keeps the
+    #114 behavior (highest score). mode='agreement' groups episodes by
+    workspace fingerprint and picks the highest-score episode inside the
+    majority group — SheetAlign's execution-consistency selection, judge
+    free. Falls back to best-score when no state repeats."""
+    from collections import Counter
+
+    pairs = list(zip(rows, workspaces, strict=False))
+    valid = [(r, w) for r, w in pairs if not r.get("harness_error")] or pairs
+    if mode != "agreement" or len(valid) == 1:
+        return max((r for r, _ in valid), key=lambda r: r["score"])
+    fps = [_episode_state_fingerprint(w) for _, w in valid]
+    counts = Counter(f for f in fps if f)
+    if counts:
+        top_fp, top_n = counts.most_common(1)[0]
+        if top_n > 1:
+            group = [r for r, f in zip((r for r, _ in valid), fps, strict=False) if f == top_fp]
+            pick = max(group, key=lambda r: r["score"])
+            pick["bon_select"] = f"agreement:{top_n}/{len(valid)}"
+            return pick
+    pick = max((r for r, _ in valid), key=lambda r: r["score"])
+    pick["bon_select"] = "best-fallback"
+    return pick
+
+
 async def run_office(
     mlx_url: str,
     model: str,
@@ -505,6 +549,7 @@ async def run_office(
     limit: int = 0,
     tool_hint_fails: int = 0,
     best_of_n: int = 0,
+    bon_select: str = "best",
     derived_checks_enabled: bool = False,
     subset: str = "",
 ) -> dict:
@@ -561,7 +606,14 @@ async def run_office(
                 "engine_models_loaded": None,
                 "engine_queue_depth": None,
             }
-        workspace = out_dir / "workspaces" / (task.task_id if repeat == 1 else f"{task.task_id}-r{repeat_idx}")
+        # watch-40 fix: with best-of-N and repeat=1 every episode used to
+        # share one workspace dir and clobber the previous episode's state;
+        # name by episode index whenever more than one episode runs.
+        workspace = (
+            out_dir
+            / "workspaces"
+            / (task.task_id if (repeat == 1 and episodes == 1) else f"{task.task_id}-r{repeat_idx}")
+        )
         # Issue #111: capture the engine load window at task start (each
         # repeat gets its own sample) — ab_gate flags arms whose load windows
         # diverge, since co-tenant load is the dominant variance source.
@@ -677,25 +729,38 @@ async def run_office(
     # this is execution-time selection, not a change to the #75 repeat
     # scoring; summary reports both the best-selected arm and the raw
     # majority for comparability. Default 0 = off (single episode).
+    # watch-40 (arXiv 2611.26069 SheetAlign): --bon-select agreement picks
+    # the episode whose resulting workbook state agrees with the majority of
+    # sampled states — execution consistency without a judge (Rule 5).
+    # All-distinct states fall back to best-score selection.
     bon = max(0, int(best_of_n))
     episodes = max(repeat, bon)
+    select_mode = str(bon_select or "best")
+    if select_mode not in ("best", "agreement"):
+        raise ValueError(f"bon_select must be 'best' or 'agreement', got {select_mode!r}")
     if bon:
-        logger.info("best-of-n: %d independent episodes per task (repeat machinery reused)", bon)
+        logger.info(
+            "best-of-n: %d independent episodes per task, select=%s (repeat machinery reused)", bon, select_mode
+        )
 
     for idx, task in enumerate(core_tasks, start=1):
         rows = [await _run_core_once(task, r) for r in range(episodes)]
         agg = _aggregate_repeats(rows)
         if bon:
-            valid = [r for r in rows if not r["harness_error"]] or rows
-            best = max(valid, key=lambda r: r["score"])
+            ws_paths = [
+                out_dir / "workspaces" / (task.task_id if episodes == 1 else f"{task.task_id}-r{r}")
+                for r in range(episodes)
+            ]
+            best = _select_bon_episode(rows, ws_paths, select_mode)
             agg["best_of_n"] = bon
+            agg["bon_select"] = best.get("bon_select", select_mode)
             agg["passed_best"] = best["passed"]
             agg["score_best"] = best["score"]
             agg["verify_detail_best"] = best["verify_detail"]
             if best["passed"] and not agg["passed"]:
                 agg["passed"] = True
                 agg["score"] = best["score"]
-                agg["verify_detail"] = f"best-of-{len(valid)}: {best['verify_detail']}"
+                agg["verify_detail"] = f"best-of-{episodes}: {best['verify_detail']}"
         results.append(agg)
         logger.info(
             "office task %d/%d %s passed=%s detail=%s",
