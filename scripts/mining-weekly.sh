@@ -38,7 +38,11 @@ req = urllib.request.Request(
     headers={"Authorization": f"Bearer {token}"},
 )
 rows = json.load(urllib.request.urlopen(req, timeout=120))
-rows = rows if isinstance(rows, list) else rows.get("records") or []
+# Gateway returns {count: N, rows: [...]}; a miss here silently exported 0
+# rows and turned the fail-spike check false-green (issue #139).
+rows = rows if isinstance(rows, list) else (rows.get("rows") or rows.get("records") or [])
+if not rows:
+    sys.exit("correlation export returned 0 rows — refusing to mine empty window (issue #139)")
 with open(out_path, "w", encoding="utf-8") as fh:
     for row in rows:
         fh.write(json.dumps(row) + "\n")
