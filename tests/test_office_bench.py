@@ -2060,3 +2060,64 @@ class TestStyledCells:
         score, detail = validate("office_xlsx", p, args)
         assert score == 0.6667
         assert "styled:Sales!B1" in detail
+
+
+class TestValidatorCellExtensions:
+    """bench#134 validator additions kept after the main-side cross_sheet
+    merge: forbidden_cells (inverted expectation) and inlineStr reading —
+    openpyxl writes string cells as <is><t>, so the reader must resolve
+    them or every string expect_cells fails on real tool output."""
+
+    def test_forbidden_cells_rejects_distractor_value(self, tmp_path: Path):
+        import openpyxl
+
+        from fusion_bench.office_bench.validators import validate
+
+        p = tmp_path / "wb.xlsx"
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Data"
+        ws["B2"] = 500
+        wb.save(p)
+        args = {
+            "required_sheets": ["Data"],
+            "expect_cells": {"Data": {"B2": 500}},
+            "forbidden_cells": {"Data": {"B2": 450}},
+        }
+        assert validate("office_xlsx", p, args)[0] == 1.0
+        wb = openpyxl.load_workbook(p)
+        wb["Data"]["B2"] = 450
+        wb.save(p)
+        score, detail = validate("office_xlsx", p, args)
+        assert score == 0.0 and "!cell:Data!B2" in detail
+
+    def test_inline_str_string_cells_readable(self, tmp_path: Path):
+        import openpyxl
+
+        from fusion_bench.office_bench.validators import validate
+
+        p = tmp_path / "a.xlsx"
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws["A1"] = "total"
+        ws["B1"] = 65
+        wb.save(p)
+        assert validate("office_xlsx", p, {"expect_cells": {"Sheet": {"A1": "total", "B1": 65}}})[0] == 1.0
+
+    def test_main_cross_sheet_seed_fails_and_inline_solve_passes(self, tmp_path: Path, monkeypatch):
+        import openpyxl
+
+        from fusion_bench.office_bench.tasks import CROSS_SHEET_PROBES
+        from fusion_bench.office_bench.validators import validate
+
+        task = next(t for t in CROSS_SHEET_PROBES if t.task_id == "xsheet-totals-read")
+        monkeypatch.chdir(tmp_path)
+        for name, code in task.seed_files.items():
+            exec(compile(code, name, "exec"), {})
+        score, detail = validate("office_xlsx", tmp_path / task.result_file, task.validator_args)
+        assert score == 0.0 and "cell:Report!B1" in detail
+        wb = openpyxl.load_workbook(tmp_path / "finances.xlsx")
+        wb["Report"]["A1"] = "total"
+        wb["Report"]["B1"] = 65
+        wb.save(tmp_path / "finances.xlsx")
+        assert validate("office_xlsx", tmp_path / task.result_file, task.validator_args)[0] == 1.0

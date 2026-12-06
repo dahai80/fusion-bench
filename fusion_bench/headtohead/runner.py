@@ -22,7 +22,7 @@ from fusion_bench.swe_capability.agentic import AgenticGenerator, _git_diff
 
 logger = logging.getLogger(__name__)
 
-AGENT_TIMEOUT_S = 3600
+AGENT_TIMEOUT_S = 7200
 MANIFEST_NAME = "swebench-lite-50.json"
 
 
@@ -51,7 +51,14 @@ def run_agent(
     a silent loss."""
     started = time.monotonic()
     env = dict(os.environ)
-    env.update(env_over)
+    for key, value in env_over.items():
+        if key.startswith("-"):
+            # "-" prefix removes an inherited var: the cc arm must not leak
+            # the interactive shell's model routing (ANTHROPIC_BASE_URL etc.)
+            # into the scored run (live repro: glm-5[1m] unrecognized_model).
+            env.pop(key[1:], None)
+        else:
+            env[key] = value
     result = subprocess.run(
         cmd + ["-p", prompt],
         cwd=workspace,
@@ -62,6 +69,20 @@ def run_agent(
     )
     duration = time.monotonic() - started
     if result.returncode != 0:
+        # Dump the agent's full output for post-mortem — the error tail alone
+        # was undiagnosable (fc-local-27b exited 1 with only the provider log
+        # line on stderr; the actual failure text never reached the tail).
+        log_dir = workspace.parent / "agent-logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(UTC).strftime("%H%M%S")
+        (log_dir / f"{stamp}-exit{result.returncode}.stderr.log").write_text(result.stderr or "", encoding="utf-8")
+        (log_dir / f"{stamp}-exit{result.returncode}.stdout.log").write_text(result.stdout or "", encoding="utf-8")
+        logger.error(
+            "agent %s exited %s; full stderr/stdout dumped to %s",
+            " ".join(cmd),
+            result.returncode,
+            log_dir,
+        )
         raise RuntimeError(f"agent {' '.join(cmd)} exited {result.returncode}: {result.stderr.strip()[-300:]}")
     patch = _git_diff(workspace.parent / "pristine", workspace)
     if not patch.strip():
@@ -91,9 +112,27 @@ def generate_arm_patches(
 
     cmd, env_over = arm_env(arm)
     generator = AgenticGenerator(model="headtohead", base_url="unused", workdir=workdir / arm / "workspaces")
-    out_lines = []
+    # Resume support: flush each record as it completes so a crash in a later
+    # instance does not discard finished (possibly expensive) agent runs; on
+    # restart, instances already recorded are skipped.
+    done: dict[str, str] = {}
+    if patch_file.exists():
+        kept: list[str] = []
+        for line in patch_file.read_text(encoding="utf-8").strip().splitlines():
+            if not line.strip():
+                continue
+            rec = json.loads(line)
+            if rec.get("patch_produced"):
+                # Only successful runs are banked; failed ones retry on the
+                # next invocation (an infra blip must not become a score).
+                done[rec["instance_id"]] = line
+                kept.append(line)
+        patch_file.write_text("".join(line + "\n" for line in kept), encoding="utf-8")
     for inst in subset["instances"]:
         instance_id = inst["instance_id"]
+        if instance_id in done:
+            logger.info("headtohead %s %s: already recorded, skipping", arm, instance_id)
+            continue
         row = rows[instance_id]
         prompt = f"Repository: {row['org']}/{row['repo']}\nIssue:\n{_issue_text(row)}\n\nFix the bug with a minimal patch, then stop."
         record = {
@@ -122,8 +161,9 @@ def generate_arm_patches(
             record["patch"] = ""
             record["error"] = str(exc)[-400:]
             logger.warning("headtohead %s %s: generation failed: %s", arm, instance_id, str(exc)[-200:])
-        out_lines.append(json.dumps(record, ensure_ascii=False))
-    patch_file.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+        line = json.dumps(record, ensure_ascii=False)
+        with patch_file.open("a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
     return patch_file
 
 
@@ -138,13 +178,41 @@ def mark_accepted(patch_file: Path, verdicts: dict[str, bool]) -> None:
     logger.info("accepted marked from eval verdicts: %d/%d resolved", sum(verdicts.values()), len(rows))
 
 
+def to_harness_patch_file(patch_file: Path, subset_path: Path, sources_dir: Path) -> Path:
+    """Convert arm patch records into the upstream harness's patch format
+    ({org, repo, number, fix_patch}) — the harness decodes its own Patch
+    dataclass and cannot read the rich per-arm records directly."""
+    from fusion_bench.swe_capability.runner import load_source_rows
+
+    subset = json.loads(Path(subset_path).read_text(encoding="utf-8"))
+    rows = load_source_rows(subset, sources_dir)
+    out_file = patch_file.parent / "harness-patches.jsonl"
+    lines = []
+    for line in patch_file.read_text(encoding="utf-8").strip().splitlines():
+        if not line.strip():
+            continue
+        rec = json.loads(line)
+        row = rows.get(rec["instance_id"])
+        if row is None or not str(rec.get("patch") or "").strip():
+            continue
+        lines.append(
+            json.dumps(
+                {"org": row["org"], "repo": row["repo"], "number": row["number"], "fix_patch": rec["patch"]},
+                ensure_ascii=False,
+            )
+        )
+    out_file.write_text("".join(line + "\n" for line in lines), encoding="utf-8")
+    return out_file
+
+
 def evaluate_arm(subset_path: Path, patch_file: Path, sources_dir: Path, workdir: Path) -> dict[str, bool]:
     """Evaluate one arm's patches through the unmodified upstream harness.
     Returns instance_id -> resolved from the harness's own final report."""
     from fusion_bench.swe_capability.runner import evaluate_patches
 
     eval_dir = Path(workdir) / patch_file.parent.parent.name / "eval"
-    report = evaluate_patches(subset_path, sources_dir, patch_file, eval_dir, force_build=False)
+    harness_patch_file = to_harness_patch_file(patch_file, subset_path, sources_dir)
+    report = evaluate_patches(subset_path, sources_dir, harness_patch_file, eval_dir, force_build=False)
     resolved = set(report.get("resolved_ids") or [])
     subset = json.loads(Path(subset_path).read_text(encoding="utf-8"))
     return {inst["instance_id"]: inst["instance_id"] in resolved for inst in subset["instances"]}

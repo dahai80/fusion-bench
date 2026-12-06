@@ -184,6 +184,15 @@ def _validate_xlsx(path: Path, args: dict) -> tuple[float, str]:
                     v = c.find(f"{{{_NS_MAIN}}}v")
                     if v is not None and v.text is not None:
                         got[c.get("r", "")] = (c.get("t", ""), v.text)
+                    else:
+                        # openpyxl writes strings as inlineStr (<is><t>), not
+                        # <v> — unreadable string cells made every string
+                        # expectation fail on real tool output (#134).
+                        is_el = c.find(f"{{{_NS_MAIN}}}is")
+                        if is_el is not None:
+                            text = "".join(t.text or "" for t in is_el.iter(f"{{{_NS_MAIN}}}t"))
+                            if text:
+                                got[c.get("r", "")] = (c.get("t", ""), text)
                 for ref, want in dict(cells_spec).items():
                     have = got.get(str(ref))
                     checks.append(
@@ -191,6 +200,36 @@ def _validate_xlsx(path: Path, args: dict) -> tuple[float, str]:
                             f"cell:{sheet_name}!{ref}",
                             _cell_matches(have, want),
                             f"want={want!r} got={have}",
+                        )
+                    )
+            # bench#134: cells that must NOT hold a given value — pins the
+            # distractor-sheet trap (a plausible-but-wrong value the model
+            # copies) and over-marked rows (statuses the threshold excludes).
+            for sheet_name, cells_spec in (args.get("forbidden_cells") or {}).items():
+                target = _sheet_target(zf, str(sheet_name), sheets)
+                if target is None:
+                    checks.append((f"!cells:{sheet_name}", False, "sheet part unresolved"))
+                    continue
+                ws = ET.fromstring(zf.read(target))
+                got: dict[str, tuple[str, str]] = {}
+                for c in ws.iter(f"{{{_NS_MAIN}}}c"):
+                    v = c.find(f"{{{_NS_MAIN}}}v")
+                    if v is not None and v.text is not None:
+                        got[c.get("r", "")] = (c.get("t", ""), v.text)
+                    else:
+                        is_el = c.find(f"{{{_NS_MAIN}}}is")
+                        if is_el is not None:
+                            text = "".join(t.text or "" for t in is_el.iter(f"{{{_NS_MAIN}}}t"))
+                            if text:
+                                got[c.get("r", "")] = (c.get("t", ""), text)
+                for ref, forbidden in dict(cells_spec).items():
+                    have = got.get(str(ref))
+                    matches = _cell_matches(have, forbidden)
+                    checks.append(
+                        (
+                            f"!cell:{sheet_name}!{ref}",
+                            not matches,
+                            f"forbidden={forbidden!r} got={have}",
                         )
                     )
             # watch-40 rubric density: styled cells (currently bold) for

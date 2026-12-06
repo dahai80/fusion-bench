@@ -1219,7 +1219,7 @@ CROSS_SHEET_PROBES: list[OfficeTask] = [
             "required_sheets": ["Sales", "Report"],
             "expect_cells": {
                 "Report": {"A1": "total", "B1": 65},
-                "Sales": {"A1": "item", "B1": 40, "A9": "total", "B9": 65},
+                "Sales": {"A1": "item", "B2": 40, "A9": "total", "B9": 65},
             },
         },
     ),

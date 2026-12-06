@@ -381,6 +381,111 @@ def _preclone_repos(repos_dir: Path, subset: dict) -> list[str]:
     return cloned
 
 
+def _test_patch_files(test_patch: str) -> str:
+    """Space-joined modified test files from a diff — mirrors the harness's
+    get_modified_files (files touched on the b/ side, /dev/null excluded)."""
+    files = []
+    for line in test_patch.splitlines():
+        if line.startswith("+++ b/"):
+            path = line[len("+++ b/") :].strip()
+            if path and path not in files:
+                files.append(path)
+    return " ".join(files)
+
+
+# Baked into every pre-built instance image. Based on the upstream harness's
+# SWEImageDefault.files() fix-run.sh template (image.py) with one deliberate
+# deviation: the upstream template emits {pr.base.ref} bare as the "test
+# command" between the output markers — for these instances base.ref is a
+# git tag (e.g. "5.4"), so the harness's own fallback spec executes a
+# nonexistent command, captures no test output, and every instance scores
+# invalid/0 (live repro: cc arm 10/10 completed, 0/10 resolved, all with
+# "no test results were captured" + `5.4: command not found` in fix log).
+# We run the test files with plain pytest instead — the suite is
+# swebench-lite (pytest-based repos only) and the harness's parse_log reads
+# pytest PASSED/FAILED lines from the same log.
+_FIX_RUN_TEMPLATE = """#!/bin/bash
+set -uxo pipefail
+git apply --whitespace=nowarn /home/fix.patch
+source /opt/miniconda3/bin/activate
+conda activate testbed
+cd /testbed
+git config --global --add safe.directory /testbed
+cd /testbed
+git status
+git show
+git -c core.fileMode=false diff {sha}
+source /opt/miniconda3/bin/activate
+conda activate testbed
+git checkout {sha} {test_files}
+git apply -v - <<'EOF_114329324912'
+{test_patch}
+EOF_114329324912
+: '>>>>> Start Test Output'
+python -m pytest {test_files} -v -rA
+: '>>>>> End Test Output'
+git checkout {sha} {test_files}
+"""
+
+
+def _prebuild_instance_images(eval_dir: Path, rows: dict[str, dict]) -> list[str]:
+    """Pre-build mswebench instance images via the buildkit CLI so the
+    harness's build_image() short-circuits on its local exists() check.
+
+    Why: the harness builds with docker-py's legacy builder, which on the
+    containerd image store fails to export a COPY layer taken from an
+    amd64-only base on an arm64 host ("failed to export image: no match for
+    platform in manifest"). The same Dockerfile builds cleanly through the
+    buildkit CLI with --platform linux/amd64. The third-party harness itself
+    stays untouched — it simply finds the images already present."""
+    built = []
+    for instance_id, row in rows.items():
+        if not row.get("base") or not row.get("test_patch"):
+            # Multi-SWE rows always carry base sha/ref + test_patch; rows
+            # without them are not buildable SWEImageDefault instances.
+            logger.info("pre-build skipped for %s: no base/test_patch", instance_id)
+            continue
+        org, repo, number = str(row["org"]), str(row["repo"]), int(row["number"])
+        image = f"mswebench/{org}_m_{repo}".lower() + f":pr-{number}"
+        probe = subprocess.run(["docker", "image", "inspect", image], capture_output=True)
+        if probe.returncode == 0:
+            continue
+        ctx = eval_dir / org / repo / "images" / f"pr-{number}"
+        ctx.mkdir(parents=True, exist_ok=True)
+        test_patch = str(row.get("test_patch") or "")
+        (ctx / "fix-run.sh").write_text(
+            _FIX_RUN_TEMPLATE.format(
+                sha=row["base"]["sha"],
+                ref=row["base"]["ref"],
+                test_patch=test_patch,
+                test_files=_test_patch_files(test_patch),
+            ),
+            encoding="utf-8",
+            newline="\n",
+        )
+        (ctx / "Dockerfile").write_text(
+            f"FROM swebench/sweb.eval.x86_64.{org}_1776_{repo}-{number}:latest\nCOPY fix-run.sh /home/\n\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        logger.info("pre-build instance image %s (buildkit, linux/amd64)", image)
+        result = subprocess.run(
+            ["docker", "build", "--platform", "linux/amd64", "-t", image, str(ctx)],
+            capture_output=True,
+            text=True,
+            timeout=1800,
+        )
+        if result.returncode != 0:
+            logger.warning(
+                "pre-build %s failed (harness will retry its own way): %s", image, result.stderr.strip()[-300:]
+            )
+            continue
+        built.append(image)
+    if built:
+        logger.info("pre-built %d instance images: %s", len(built), ", ".join(built))
+    return built
+
+
 def evaluate_patches(
     subset_path: Path,
     sources_dir: Path,
@@ -408,6 +513,13 @@ def evaluate_patches(
     (workdir / "logs").mkdir(parents=True, exist_ok=True)
     (workdir / "repos").mkdir(parents=True, exist_ok=True)
     _preclone_repos(workdir / "repos", subset)
+    # Pre-build only the subset's instances: load_source_rows indexes every
+    # row in the pinned source files, but a weekly slice (headtohead W49)
+    # uses 10 of 50 — building the rest burned ~20 min/arm of failing
+    # buildkit attempts on images the harness never runs.
+    subset_ids = {inst["instance_id"] for inst in subset["instances"]}
+    all_rows = load_source_rows(subset, sources_dir)
+    _prebuild_instance_images(workdir, {k: v for k, v in all_rows.items() if k in subset_ids})
     config = {
         "mode": "evaluation",
         "workdir": str(workdir),
@@ -434,9 +546,19 @@ def evaluate_patches(
     }
     config_path = workdir / "config.json"
     config_path.write_text(json.dumps(config, indent=2), encoding="utf-8")
+    # The upstream harness builds amd64-only swebench base images on an arm64
+    # host; with the containerd image store BuildKit re-resolves the manifest
+    # from the registry on platform mismatch and fails. Inject the platform
+    # shim via PYTHONPATH so the third-party harness itself stays untouched.
+    harness_env = dict(os.environ)
+    shim_dir = str(Path(__file__).resolve().parent / "docker_shim")
+    harness_env["PYTHONPATH"] = (
+        shim_dir + os.pathsep + harness_env["PYTHONPATH"] if harness_env.get("PYTHONPATH") else shim_dir
+    )
     result = subprocess.run(
         [sys.executable, "-m", "multi_swe_bench.harness.run_evaluation", "--config", str(config_path)],
         cwd=repo,
+        env=harness_env,
         capture_output=True,
         text=True,
         timeout=86400,

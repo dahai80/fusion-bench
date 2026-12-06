@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -1173,10 +1174,32 @@ class TestEvaluateDatasetFilter:
         src = tmp_path / "src"
         src.mkdir()
         (src / "go__a__b_dataset.jsonl").write_text(
-            json.dumps({"org": "a", "repo": "b", "number": 1, "fix_patch": "diff"}) + "\n"
+            json.dumps(
+                {
+                    "instance_id": "a__b-1",
+                    "org": "a",
+                    "repo": "b",
+                    "number": 1,
+                    "fix_patch": "diff",
+                    "base": {"sha": "s1", "ref": "r1"},
+                    "test_patch": "+++ b/tests/t.py\n",
+                }
+            )
+            + "\n"
         )
         (src / "rust__c__d_dataset.jsonl").write_text(
-            json.dumps({"org": "c", "repo": "d", "number": 986, "fix_patch": "diff"}) + "\n"
+            json.dumps(
+                {
+                    "instance_id": "c__d-986",
+                    "org": "c",
+                    "repo": "d",
+                    "number": 986,
+                    "fix_patch": "diff",
+                    "base": {"sha": "s2", "ref": "r2"},
+                    "test_patch": "+++ b/tests/t2.py\n",
+                }
+            )
+            + "\n"
         )
         subset = {
             "instances": [
@@ -1192,6 +1215,8 @@ class TestEvaluateDatasetFilter:
         captured = {}
 
         def fake_run(cmd, **kwargs):
+            if cmd[:2] == ["docker", "build"] or cmd[:3] == ["docker", "image", "inspect"]:
+                return type("R", (), {"returncode": 0, "stderr": ""})()
             config = json.loads((tmp_path / "cfg" / "config.json").read_text())
             captured["dataset_files"] = config["dataset_files"]
             out = tmp_path / "cfg" / "output"
@@ -1205,3 +1230,160 @@ class TestEvaluateDatasetFilter:
         monkeypatch.setattr(run_mod.subprocess, "run", fake_run)
         run_mod.evaluate_patches(subset_path, src, tmp_path / "p.jsonl", tmp_path / "cfg")
         assert captured["dataset_files"] == [str((src / "go__a__b_dataset.jsonl").resolve())]
+
+
+class TestDockerPlatformShim:
+    def test_harness_subprocess_env_injects_shim_path(self, tmp_path, monkeypatch):
+        # evaluate_patches must inject the docker_shim dir into the harness
+        # subprocess PYTHONPATH so amd64 base images build on arm64 hosts
+        # (containerd store re-resolves manifests on platform mismatch).
+        from fusion_bench.swe_capability import runner as run_mod
+
+        src = tmp_path / "src"
+        src.mkdir()
+        (src / "go__a__b_dataset.jsonl").write_text(
+            json.dumps(
+                {
+                    "instance_id": "a__b-1",
+                    "org": "a",
+                    "repo": "b",
+                    "number": 1,
+                    "fix_patch": "diff",
+                    "base": {"sha": "s1", "ref": "r1"},
+                    "test_patch": "+++ b/tests/t.py\n",
+                }
+            )
+            + "\n"
+        )
+        subset = {
+            "instances": [
+                {"instance_id": "a__b-1", "lang": "go", "repo": "b", "source_file": "go__a__b_dataset.jsonl"}
+            ],
+            "sources": [{"lang": "go", "file": "go__a__b_dataset.jsonl"}],
+        }
+        subset_path = tmp_path / "subset.json"
+        subset_path.write_text(json.dumps(subset))
+        captured = {}
+
+        def fake_run(cmd, **kwargs):
+            if cmd[:2] == ["docker", "build"] or cmd[:3] == ["docker", "image", "inspect"]:
+                return type("R", (), {"returncode": 0, "stderr": ""})()
+            captured["env"] = kwargs["env"]
+            out = tmp_path / "cfg" / "output"
+            (out / "final_report.json").write_text(json.dumps({"resolved_ids": []}))
+            return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+        monkeypatch.setattr(run_mod, "require_docker", lambda: None)
+        monkeypatch.setattr(run_mod, "_preclone_repos", lambda *a, **k: [])
+        monkeypatch.setattr(run_mod.subprocess, "run", fake_run)
+        fake_harness = tmp_path / "msw" / "multi_swe_bench" / "harness"
+        fake_harness.mkdir(parents=True)
+        monkeypatch.setenv("FUSION_MSW_HARNESS", str(tmp_path / "msw"))
+        monkeypatch.setenv("PYTHONPATH", "/pre/existing")
+        run_mod.evaluate_patches(subset_path, src, tmp_path / "p.jsonl", tmp_path / "cfg")
+        shim_dir = str(Path(run_mod.__file__).resolve().parent / "docker_shim")
+        assert captured["env"]["PYTHONPATH"].startswith(shim_dir)
+        assert "/pre/existing" in captured["env"]["PYTHONPATH"]
+
+    def test_shim_pins_build_platform(self):
+        # The shim itself must exist and pin docker api.build to linux/amd64.
+        shim = (
+            Path(__file__).resolve().parent.parent
+            / "fusion_bench"
+            / "swe_capability"
+            / "docker_shim"
+            / "sitecustomize.py"
+        )
+        assert shim.is_file()
+        source = shim.read_text(encoding="utf-8")
+        assert 'BUILD_PLATFORM = "linux/amd64"' in source
+        assert 'kwargs.setdefault("platform", BUILD_PLATFORM)' in source
+
+
+class TestPrebuildInstanceImages:
+    def test_test_patch_files_extraction(self):
+        from fusion_bench.swe_capability.runner import _test_patch_files
+
+        diff = (
+            "diff --git a/tests/a.py b/tests/a.py\n--- a/tests/a.py\n+++ b/tests/a.py\n"
+            "--- /dev/null\n+++ b/tests/new.py\n+++ /dev/null\n"
+        )
+        assert _test_patch_files(diff) == "tests/a.py tests/new.py"
+
+    def test_prebuild_skips_existing_image_and_writes_context(self, tmp_path, monkeypatch):
+        from fusion_bench.swe_capability import runner as run_mod
+
+        row = {
+            "org": "pylint-dev",
+            "repo": "pylint",
+            "number": 6506,
+            "base": {"sha": "abc123", "ref": "2.13"},
+            "test_patch": "+++ b/tests/t.py\n",
+        }
+
+        calls = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append(cmd)
+            if cmd[:3] == ["docker", "image", "inspect"]:
+                return type("R", (), {"returncode": 0})()
+            raise AssertionError("docker build must not run when the image already exists")
+
+        monkeypatch.setattr(run_mod.subprocess, "run", fake_run)
+        built = run_mod._prebuild_instance_images(tmp_path, {"p__6506": row})
+        assert built == []
+        assert calls == [["docker", "image", "inspect", "mswebench/pylint-dev_m_pylint:pr-6506"]]
+
+    def test_prebuild_writes_dockerfile_and_fixrun_then_builds(self, tmp_path, monkeypatch):
+        from fusion_bench.swe_capability import runner as run_mod
+
+        row = {
+            "org": "pylint-dev",
+            "repo": "pylint",
+            "number": 6506,
+            "base": {"sha": "abc123", "ref": "2.13"},
+            "test_patch": "+++ b/tests/t.py\n",
+        }
+
+        def fake_run(cmd, **kwargs):
+            if cmd[:3] == ["docker", "image", "inspect"]:
+                return type("R", (), {"returncode": 1})()
+            assert cmd[:2] == ["docker", "build"]
+            assert "--platform" in cmd and "linux/amd64" in cmd
+            assert "mswebench/pylint-dev_m_pylint:pr-6506" in cmd
+            return type("R", (), {"returncode": 0, "stderr": ""})()
+
+        monkeypatch.setattr(run_mod.subprocess, "run", fake_run)
+        built = run_mod._prebuild_instance_images(tmp_path, {"p__6506": row})
+        assert built == ["mswebench/pylint-dev_m_pylint:pr-6506"]
+        dockerfile = (tmp_path / "pylint-dev" / "pylint" / "images" / "pr-6506" / "Dockerfile").read_text()
+        assert dockerfile.startswith("FROM swebench/sweb.eval.x86_64.pylint-dev_1776_pylint-6506:latest")
+        assert "COPY fix-run.sh /home/" in dockerfile
+        fixrun = (tmp_path / "pylint-dev" / "pylint" / "images" / "pr-6506" / "fix-run.sh").read_text()
+        assert "git apply --whitespace=nowarn /home/fix.patch" in fixrun
+        assert "git checkout abc123 tests/t.py" in fixrun
+        assert ": '>>>>> Start Test Output'" in fixrun
+        # The test command must be a real pytest invocation over the test
+        # files — the upstream fallback runs base.ref bare (a git tag like
+        # "2.13"), which captures no test output and scores every instance 0.
+        assert "python -m pytest tests/t.py -v -rA" in fixrun
+        assert "\n2.13\n" not in fixrun
+
+    def test_prebuild_failure_is_nonfatal(self, tmp_path, monkeypatch):
+        from fusion_bench.swe_capability import runner as run_mod
+
+        row = {
+            "org": "pylint-dev",
+            "repo": "pylint",
+            "number": 6506,
+            "base": {"sha": "abc123", "ref": "2.13"},
+            "test_patch": "+++ b/tests/t.py\n",
+        }
+
+        def fake_run(cmd, **kwargs):
+            if cmd[:3] == ["docker", "image", "inspect"]:
+                return type("R", (), {"returncode": 1})()
+            return type("R", (), {"returncode": 1, "stderr": "boom"})()
+
+        monkeypatch.setattr(run_mod.subprocess, "run", fake_run)
+        assert run_mod._prebuild_instance_images(tmp_path, {"p__6506": row}) == []
