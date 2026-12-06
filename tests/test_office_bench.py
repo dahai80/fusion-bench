@@ -1980,3 +1980,83 @@ class TestStyledItalic:
         q = tmp_path / "b.docx"
         q.write_bytes(_docx_bytes_styled_attrs([("3. Risks", False, False), ("Vendor lock-in risk.", False, False)]))
         assert validate("office_docx_infer", q, args)[0] == 0.0
+
+
+def _xlsx_bytes_styled(spec: dict[str, object]) -> bytes:
+    """Minimal xlsx with styles.xml: bold_font_id and plain_font_id fonts,
+    cellXfs mapping font ids; cells: {ref: font_id} with t=str values."""
+    buf = __import__("io").BytesIO()
+    fonts = "".join(
+        f'<font>{"<b/>" if i == spec["bold_font_id"] else ""}><sz val="11"/><name val="Calibri"/></font>'
+        for i in range(2)
+    )
+    xfs = "".join(f'<xf fontId="{i}" applyFont="1"/>' for i in range(2))
+    cells = "".join(
+        f'<c r="{ref}" t="str" s="{fid}"><v>hdr</v></c>'
+        for ref, fid in (spec["cells"] or {}).items()  # type: ignore[union-attr]
+    )
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(
+            "xl/workbook.xml",
+            f'<workbook xmlns="{NS_MAIN}" xmlns:r="{NS_REL_DOC}"><sheets><sheet name="Sales" sheetId="1" r:id="rId1"/></sheets></workbook>',
+        )
+        zf.writestr(
+            "xl/_rels/workbook.xml.rels",
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="t" Target="worksheets/sheet1.xml"/></Relationships>',
+        )
+        zf.writestr(
+            "xl/styles.xml",
+            f'<styleSheet xmlns="{NS_MAIN}"><fonts count="2">{fonts}</fonts>'
+            f'<cellXfs count="2">{xfs}</cellXfs></styleSheet>',
+        )
+        zf.writestr(
+            "xl/worksheets/sheet1.xml",
+            f'<worksheet xmlns="{NS_MAIN}"><sheetData>{cells}</sheetData></worksheet>',
+        )
+    return buf.getvalue()
+
+
+class TestStyledCells:
+    """watch-40 rubric density: styled_cells (bold) for xlsx — the header
+    emphasis analogue of docx styled_sections, feeding partial-credit arms."""
+
+    def test_bold_header_pass_and_fail(self, tmp_path: Path):
+        args = {
+            "required_sheets": ["Sales"],
+            "styled_cells": [{"sheet": "Sales", "bold": True, "cells": ["A1"]}],
+        }
+        p = tmp_path / "a.xlsx"
+        p.write_bytes(_xlsx_bytes_styled({"bold_font_id": 1, "cells": {"A1": 1, "B1": 0}}))
+        assert validate("office_xlsx", p, args) == (1.0, "ok")
+        q = tmp_path / "b.xlsx"
+        q.write_bytes(_xlsx_bytes_styled({"bold_font_id": 1, "cells": {"A1": 0}}))
+        score, detail = validate("office_xlsx", q, args)
+        assert score == 0.0
+        assert "want bold=True got=False" in detail
+
+    def test_plain_spec_requires_absent(self, tmp_path: Path):
+        args = {"styled_cells": [{"sheet": "Sales", "bold": False, "cells": ["B1"]}]}
+        p = tmp_path / "a.xlsx"
+        p.write_bytes(_xlsx_bytes_styled({"bold_font_id": 1, "cells": {"A1": 1, "B1": 0}}))
+        assert validate("office_xlsx", p, args) == (1.0, "ok")
+
+    def test_missing_cell_and_sheet_fail_closed(self, tmp_path: Path):
+        args = {"styled_cells": [{"sheet": "Sales", "bold": True, "cells": ["Z9"]}]}
+        p = tmp_path / "a.xlsx"
+        p.write_bytes(_xlsx_bytes_styled({"bold_font_id": 1, "cells": {"A1": 1}}))
+        assert validate("office_xlsx", p, args)[0] == 0.0
+        args2 = {"styled_cells": [{"sheet": "Nope", "bold": True, "cells": ["A1"]}]}
+        assert "sheet part unresolved" in validate("office_xlsx", p, args2)[1]
+
+    def test_partial_credit_fraction(self, tmp_path: Path):
+        args = {
+            "required_sheets": ["Sales"],
+            "styled_cells": [{"sheet": "Sales", "bold": True, "cells": ["A1", "B1"]}],
+            "partial_credit": True,
+        }
+        p = tmp_path / "a.xlsx"
+        p.write_bytes(_xlsx_bytes_styled({"bold_font_id": 1, "cells": {"A1": 1, "B1": 0}}))
+        score, detail = validate("office_xlsx", p, args)
+        assert score == 0.6667
+        assert "styled:Sales!B1" in detail

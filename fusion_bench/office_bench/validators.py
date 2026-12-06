@@ -119,6 +119,42 @@ def _cell_matches(have: tuple[str, str] | None, want: object) -> bool:
     return t in ("str", "inlineStr") and raw == str(want)
 
 
+def _font_has_flag(zf: zipfile.ZipFile, font_id: int, tag: str) -> bool:
+    """Whether styles.xml fonts[font_id] carries <b/> / <i/> (watch-40
+    rubric density: styled_cells for xlsx, mirroring docx styled_sections).
+    Missing styles part or out-of-range font id counts as flag absent."""
+    try:
+        styles = ET.fromstring(zf.read("xl/styles.xml"))
+    except KeyError:
+        return False
+    fonts = styles.findall("m:fonts/m:font", {"m": _NS_MAIN})
+    if font_id < 0 or font_id >= len(fonts):
+        return False
+    el = fonts[font_id].find(f"m:{tag}", {"m": _NS_MAIN})
+    return el is not None and el.get(f"{{{_NS_MAIN}}}val", "1") not in ("0", "false")
+
+
+def _cell_font_flags(zf: zipfile.ZipFile, ws: ET.Element, ref: str, tag: str) -> bool | None:
+    """Flag state for one cell via s= style index -> cellXfs -> fontId.
+    None = cell not present / no resolvable style."""
+    for c in ws.iter(f"{{{_NS_MAIN}}}c"):
+        if c.get("r", "") == ref:
+            s = c.get("s", "")
+            if not s:
+                return False
+            try:
+                styles = ET.fromstring(zf.read("xl/styles.xml"))
+            except KeyError:
+                return False
+            xfs = styles.findall("m:cellXfs/m:xf", {"m": _NS_MAIN})
+            idx = int(s)
+            if idx < 0 or idx >= len(xfs):
+                return False
+            font_id = int(xfs[idx].get("fontId", "0") or 0)
+            return _font_has_flag(zf, font_id, tag)
+    return None
+
+
 def _validate_xlsx(path: Path, args: dict) -> tuple[float, str]:
     required = [str(s) for s in (args.get("required_sheets") or [])]
     checks: list[tuple[str, bool, str]] = []
@@ -157,6 +193,21 @@ def _validate_xlsx(path: Path, args: dict) -> tuple[float, str]:
                             f"want={want!r} got={have}",
                         )
                     )
+            # watch-40 rubric density: styled cells (currently bold) for
+            # xlsx — header emphasis is the xlsx analogue of docx
+            # styled_sections and feeds partial-credit arms (PR #136).
+            for styled_spec in args.get("styled_cells") or {}:
+                sheet_name = str(styled_spec.get("sheet", "") or (required[0] if required else ""))
+                want_bold = bool(styled_spec.get("bold", False))
+                target = _sheet_target(zf, sheet_name, sheets)
+                if target is None:
+                    checks.append((f"styled:{sheet_name}", False, "sheet part unresolved"))
+                    continue
+                ws = ET.fromstring(zf.read(target))
+                for ref in [str(r) for r in (styled_spec.get("cells") or [])]:
+                    got_bold = _cell_font_flags(zf, ws, ref, "b")
+                    ok = got_bold is not None and got_bold == want_bold
+                    checks.append((f"styled:{sheet_name}!{ref}", ok, f"want bold={want_bold} got={got_bold}"))
             # bench#120 (requirement-discovery axis): the deliverable must
             # add capacity without naming it — e.g. a backup copy under any
             # name the model chooses.
