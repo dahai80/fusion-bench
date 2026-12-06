@@ -447,7 +447,12 @@ def _prebuild_instance_images(eval_dir: Path, rows: dict[str, dict]) -> list[str
         ctx.mkdir(parents=True, exist_ok=True)
         test_patch = str(row.get("test_patch") or "")
         (ctx / "fix-run.sh").write_text(
-            _FIX_RUN_TEMPLATE.format(sha=row["base"]["sha"], ref=row["base"]["ref"], test_patch=test_patch, test_files=_test_patch_files(test_patch)),
+            _FIX_RUN_TEMPLATE.format(
+                sha=row["base"]["sha"],
+                ref=row["base"]["ref"],
+                test_patch=test_patch,
+                test_files=_test_patch_files(test_patch),
+            ),
             encoding="utf-8",
             newline="\n",
         )
@@ -464,7 +469,9 @@ def _prebuild_instance_images(eval_dir: Path, rows: dict[str, dict]) -> list[str
             timeout=1800,
         )
         if result.returncode != 0:
-            logger.warning("pre-build %s failed (harness will retry its own way): %s", image, result.stderr.strip()[-300:])
+            logger.warning(
+                "pre-build %s failed (harness will retry its own way): %s", image, result.stderr.strip()[-300:]
+            )
             continue
         built.append(image)
     if built:
