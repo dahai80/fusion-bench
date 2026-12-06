@@ -59,8 +59,15 @@ def extract_text(task_type: str, path: Path) -> str:
     raise ValueError(f"extract_text: unsupported task_type {task_type}")
 
 
-def _normalize(parts: list[tuple[str, bool, str]]) -> tuple[float, str]:
+def _normalize(parts: list[tuple[str, bool, str]], partial: bool = False) -> tuple[float, str]:
     failed = [f"{name}: {detail}" for name, ok, detail in parts if not ok]
+    if partial and parts:
+        # NCRE-style rubric-lite (arXiv 2606.10956): fraction of satisfied
+        # criteria. Opt-in per task via validator_args["partial_credit"] —
+        # gives GRPO a gradient when only some criteria fail (e.g. right
+        # text, wrong bold style) instead of a flat 0.
+        passed = sum(1 for _, ok, _ in parts if ok)
+        return (round(passed / len(parts), 4), "; ".join(failed) if failed else "ok")
     return (1.0, "ok") if not failed else (0.0, "; ".join(failed))
 
 
@@ -169,7 +176,7 @@ def _validate_xlsx(path: Path, args: dict) -> tuple[float, str]:
                     )
     except (zipfile.BadZipFile, KeyError, OSError) as exc:
         checks.append(("open", False, f"not a readable xlsx: {exc}"))
-    score, detail = _normalize(checks)
+    score, detail = _normalize(checks, partial=bool(args.get("partial_credit")))
     logger.info("office_xlsx validate score=%.1f file=%s detail=%s", score, path, detail)
     return score, detail
 
@@ -209,7 +216,7 @@ def _validate_docx(path: Path, args: dict) -> tuple[float, str]:
                 checks.append((f"styled:{sec_text}", hit, f"text={sec_text!r} bold={want_bold} not matched"))
     except (zipfile.BadZipFile, KeyError, OSError) as exc:
         checks.append(("open", False, f"not a readable docx: {exc}"))
-    score, detail = _normalize(checks)
+    score, detail = _normalize(checks, partial=bool(args.get("partial_credit")))
     logger.info("office_docx validate score=%.1f file=%s detail=%s", score, path, detail)
     return score, detail
 
@@ -236,7 +243,7 @@ def _validate_pptx(path: Path, args: dict) -> tuple[float, str]:
                 checks.append((f"!title:{title}", title.lower() not in joined, f"forbidden title {title!r} present"))
     except (zipfile.BadZipFile, KeyError, OSError) as exc:
         checks.append(("open", False, f"not a readable pptx: {exc}"))
-    score, detail = _normalize(checks)
+    score, detail = _normalize(checks, partial=bool(args.get("partial_credit")))
     logger.info("office_pptx validate score=%.1f file=%s detail=%s", score, path, detail)
     return score, detail
 
@@ -285,7 +292,7 @@ def _derived_xlsx(path: Path, args: dict) -> tuple[float, str]:
                 checks.append((f"derived:data:{name}", filled > 0, f"{filled} non-empty cells"))
     except (zipfile.BadZipFile, KeyError, OSError) as exc:
         checks.append(("derived:open", False, f"not a readable xlsx: {exc}"))
-    return _normalize(checks)
+    return _normalize(checks, partial=bool(args.get("partial_credit")))
 
 
 def _derived_docx(path: Path, args: dict) -> tuple[float, str]:
@@ -302,7 +309,7 @@ def _derived_docx(path: Path, args: dict) -> tuple[float, str]:
                 checks.append((f"derived:section:{sec}", hit, f"{sec!r} not a substantive standalone paragraph"))
     except (zipfile.BadZipFile, KeyError, OSError) as exc:
         checks.append(("derived:open", False, f"not a readable docx: {exc}"))
-    return _normalize(checks)
+    return _normalize(checks, partial=bool(args.get("partial_credit")))
 
 
 def _derived_pptx(path: Path, args: dict) -> tuple[float, str]:
@@ -336,4 +343,4 @@ def _derived_pptx(path: Path, args: dict) -> tuple[float, str]:
                 )
     except (zipfile.BadZipFile, KeyError, OSError) as exc:
         checks.append(("derived:open", False, f"not a readable pptx: {exc}"))
-    return _normalize(checks)
+    return _normalize(checks, partial=bool(args.get("partial_credit")))

@@ -1704,3 +1704,85 @@ class TestExtensionTasks:
         # bench#120: extension slices run separately until each axis has
         # enough nonzero-variance tasks to join the #119 reduced subset.
         assert len(OFFICE_TASKS) == 32
+
+
+class TestPartialCredit:
+    """watch-39 action item 1 (arXiv 2606.10956 rubric-lite): opt-in
+    partial_credit in validator_args returns fraction of satisfied checks
+    instead of flat 0/1 — gives GRPO a gradient when only some criteria
+    fail (e.g. right text, wrong bold). Default (no flag) stays binary."""
+
+    def test_xlsx_partial_fraction(self, tmp_path: Path):
+        # 3 checks: 2 sheets required, one present; expect_cells hit.
+        args = {
+            "required_sheets": ["Sales", "Budget"],
+            "expect_cells": {"Sales": {"A1": 42}},
+            "partial_credit": True,
+        }
+        p = tmp_path / "wb.xlsx"
+        p.write_bytes(_xlsx_bytes({"Sales": "rId1"}, cell_values={"A1": 42}))
+        score, detail = validate("office_xlsx", p, args)
+        assert score == 0.6667
+        assert "Budget" in detail
+
+    def test_xlsx_default_stays_binary(self, tmp_path: Path):
+        args = {"required_sheets": ["Sales", "Budget"], "expect_cells": {"Sales": {"A1": 42}}}
+        p = tmp_path / "wb.xlsx"
+        p.write_bytes(_xlsx_bytes({"Sales": "rId1"}, cell_values={"A1": 42}))
+        score, detail = validate("office_xlsx", p, args)
+        assert (score, detail) == (0.0, "sheet:Budget: sheets=['Sales']")
+
+    def test_xlsx_full_pass_with_flag(self, tmp_path: Path):
+        args = {"required_sheets": ["Sales"], "partial_credit": True}
+        p = tmp_path / "wb.xlsx"
+        p.write_bytes(_xlsx_bytes({"Sales": "rId1"}))
+        assert validate("office_xlsx", p, args) == (1.0, "ok")
+
+    def test_docx_styled_partial(self, tmp_path: Path):
+        # The 4B inferential failure signature: right text, missing bold.
+        # Partial credit turns flat 0 into 0.5 (section found, style missed).
+        args = {
+            "required_sections": ["3. Risks"],
+            "styled_sections": [{"text": "3. Risks", "bold": True}],
+            "partial_credit": True,
+        }
+        p = tmp_path / "plan.docx"
+        p.write_bytes(_docx_bytes_styled([("3. Risks", False), ("Vendor lock-in risk.", False)]))
+        score, detail = validate("office_docx_infer", p, args)
+        assert score == 0.5
+        assert "styled:3. Risks" in detail
+
+    def test_docx_styled_default_stays_binary(self, tmp_path: Path):
+        args = {"required_sections": ["3. Risks"], "styled_sections": [{"text": "3. Risks", "bold": True}]}
+        p = tmp_path / "plan.docx"
+        p.write_bytes(_docx_bytes_styled([("3. Risks", False), ("Vendor lock-in risk.", False)]))
+        assert validate("office_docx_infer", p, args)[0] == 0.0
+
+    def test_pptx_partial_fraction(self, tmp_path: Path):
+        args = {"min_slides": 3, "required_titles": ["Roadmap"], "partial_credit": True}
+        p = tmp_path / "deck.pptx"
+        p.write_bytes(_pptx_bytes([["Roadmap"], ["Budget"]]))
+        score, detail = validate("office_pptx", p, args)
+        assert score == 0.5
+        assert "slides" in detail
+
+    def test_derived_docx_partial(self, tmp_path: Path):
+        # Derived checks thread the flag too (same _normalize path).
+        from fusion_bench.office_bench.validators import derived_checks
+
+        args = {"required_sections": ["Summary", "Risks"], "partial_credit": True}
+        p = tmp_path / "rep.docx"
+        p.write_bytes(_docx_bytes(["Summary", "Risks"]))
+        score, detail = validate("office_docx", p, args)
+        assert score == 1.0  # structural section hits pass; ...
+        score, detail = derived_checks("office_docx", p, args)
+        assert score == 0.0  # ...but derived needs substantive paragraphs, not echoes
+        assert detail.count("derived:section") == 2
+
+    def test_open_failure_stays_zero_with_flag(self, tmp_path: Path):
+        # Empty checks (unreadable file) must not divide by zero or credit.
+        p = tmp_path / "bad.xlsx"
+        p.write_bytes(b"not a zip")
+        score, detail = validate("office_xlsx", p, {"partial_credit": True})
+        assert score == 0.0
+        assert "not a readable xlsx" in detail
