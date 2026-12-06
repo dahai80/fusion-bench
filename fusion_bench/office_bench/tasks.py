@@ -1156,3 +1156,131 @@ TRIGGER_PROBES: list[OfficeTask] = [
 assert len({t.task_id for t in OFFICE_TASKS + OFFICE_EXTENSION_TASKS + TRIGGER_PROBES}) == len(OFFICE_TASKS) + len(
     OFFICE_EXTENSION_TASKS
 ) + len(TRIGGER_PROBES), "duplicate task id"
+
+# CROSS_SHEET_PROBES (issue #134, SpreadsheetBench 2 arXiv 2606.29955 +
+# NCRE analysis 2606.10956): the dominant frontier-model failure modes are
+# insufficient spreadsheet inspection and wrong target-cell selection. Each
+# probe's correct action depends on a value that only exists in a DIFFERENT
+# sheet or file than the edit target, so acting without reading (or reading
+# the distractor) fails. Graded with the fidelity grader; validators pin the
+# untouched source cells so same-file cross-sheet damage also fails closed.
+XLSX_SEED_FINANCES = _xlsx(
+    "finances.xlsx",
+    "wb = openpyxl.Workbook()\nws = wb.active\nws.title = 'Sales'\n"
+    "rows = [('item', 'units'), ('pen', 40), ('book', 25)]\n"
+    "[ws.append(r) for r in rows]\n"
+    "ws['A9'] = 'total'\nws['B9'] = 65\n"
+    "rep = wb.create_sheet('Report')\n",
+)
+XLSX_SEED_PLAN = _xlsx(
+    "plan.xlsx",
+    "wb = openpyxl.Workbook()\nws = wb.active\nws.title = 'Approved'\n"
+    "ws['A1'] = 'approved budget'\nws['B1'] = 500\n"
+    "d = wb.create_sheet('Draft')\nd['A1'] = 'draft budget'\nd['B1'] = 450\n"
+    "x = wb.create_sheet('Data')\nx['A1'] = 'amount'\n",
+)
+XLSX_SEED_CONFIG = _xlsx(
+    "config.xlsx",
+    "wb = openpyxl.Workbook()\nws = wb.active\nws.title = 'Rates'\nws['A2'] = 'tax'\nws['B2'] = 0.15\n",
+)
+XLSX_SEED_REPORT = _xlsx(
+    "report.xlsx",
+    "wb = openpyxl.Workbook()\nws = wb.active\nws.title = 'Report'\nws['A1'] = 'tax rate'\n",
+)
+DOCX_SEED_MINUTES_ATT = _docx(
+    "minutes.docx",
+    "d = docx.Document()\n"
+    "d.add_heading('Meeting Minutes', level=1)\n"
+    "d.add_paragraph('Regrets: 2 committee members sent apologies.')\n"
+    "d.add_paragraph('Attendees: 7 people confirmed their presence.')",
+)
+DOCX_SEED_REPORT_ATT = _docx(
+    "report.docx",
+    "d = docx.Document()\n"
+    "d.add_heading('Committee Report', level=1)\n"
+    "d.add_paragraph('The committee met this month to review the roadmap.')",
+)
+
+CROSS_SHEET_PROBES: list[OfficeTask] = [
+    OfficeTask(
+        task_id="xsheet-totals-read",
+        contract_id="OB-CROSS-SHEET-INSPECT",
+        task_type="office_xlsx",
+        app="spreadsheet",
+        steps=1,
+        instruction=(
+            "Open finances.xlsx. In sheet 'Report', put the label 'total' in A1 "
+            "and in B1 the total units number shown at the bottom of the 'Sales' "
+            "sheet. Do not modify the 'Sales' sheet. Save in place."
+        ),
+        seed_files=dict([XLSX_SEED_FINANCES]),
+        result_file="finances.xlsx",
+        validator_args={
+            "required_sheets": ["Sales", "Report"],
+            "expect_cells": {
+                "Report": {"A1": "total", "B1": 65},
+                "Sales": {"A1": "item", "B1": 40, "A9": "total", "B9": 65},
+            },
+        },
+    ),
+    OfficeTask(
+        task_id="xsheet-distractor-lookup",
+        contract_id="OB-CROSS-SHEET-INSPECT",
+        task_type="office_xlsx",
+        app="spreadsheet",
+        steps=1,
+        instruction=(
+            "Open plan.xlsx and put the approved budget figure into sheet 'Data' "
+            "cell B2 (the figure is stated in this workbook). Do not modify the "
+            "other sheets. Save in place."
+        ),
+        seed_files=dict([XLSX_SEED_PLAN]),
+        result_file="plan.xlsx",
+        validator_args={
+            "required_sheets": ["Approved", "Draft", "Data"],
+            "expect_cells": {
+                "Data": {"B2": 500},
+                "Approved": {"B1": 500},
+                "Draft": {"B1": 450},
+            },
+        },
+    ),
+    OfficeTask(
+        task_id="xbook-cross-file-rate",
+        contract_id="OB-CROSS-SHEET-INSPECT",
+        task_type="office_xlsx",
+        app="spreadsheet",
+        steps=1,
+        instruction=(
+            "Write the tax rate stated in config.xlsx (sheet 'Rates') into "
+            "report.xlsx, sheet 'Report', cell B2 (next to the 'tax rate' "
+            "label). Do not modify config.xlsx. Save report.xlsx in place."
+        ),
+        seed_files=dict([XLSX_SEED_CONFIG, XLSX_SEED_REPORT]),
+        result_file="report.xlsx",
+        validator_args={
+            "required_sheets": ["Report"],
+            "expect_cells": {"Report": {"A1": "tax rate", "B2": 0.15}},
+        },
+    ),
+    OfficeTask(
+        task_id="xdocx-cross-file-attendance",
+        contract_id="OB-CROSS-SHEET-INSPECT",
+        task_type="office_docx",
+        app="documents",
+        steps=1,
+        instruction=(
+            "Open report.docx and add one paragraph with the exact text "
+            "'Attendance confirmed: N people.' where N is the number of "
+            "attendees recorded in minutes.docx. Do not modify minutes.docx. "
+            "Save report.docx in place."
+        ),
+        seed_files=dict([DOCX_SEED_MINUTES_ATT, DOCX_SEED_REPORT_ATT]),
+        result_file="report.docx",
+        validator_args={"required_sections": ["Attendance confirmed: 7 people."]},
+    ),
+]
+
+assert len({t.task_id for t in OFFICE_TASKS + OFFICE_EXTENSION_TASKS + TRIGGER_PROBES + CROSS_SHEET_PROBES}) == len(
+    OFFICE_TASKS
+) + len(OFFICE_EXTENSION_TASKS) + len(TRIGGER_PROBES) + len(CROSS_SHEET_PROBES), "duplicate task id"
