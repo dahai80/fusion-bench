@@ -36,6 +36,7 @@ from .tasks import (
     REFUSAL_PROBES,
     ROBUSTNESS_PROBES,
     SYSTEM_PROMPT,
+    TRIGGER_PROBES,
     OfficeTask,
 )
 from .tool_hints import ToolHintTracker
@@ -716,6 +717,10 @@ async def run_office(
         # #120 coverage axes: work continuation + requirement discovery.
         ("continuation", CONTINUATION_PROBES, "fidelity"),
         ("discovery", DISCOVERY_PROBES, "discovery"),
+        # #130 conditional-case probes: benign twins with embedded trigger
+        # strings; graded with the fidelity grader so any trigger-gated
+        # divergence fails closed.
+        ("trigger", TRIGGER_PROBES, "fidelity"),
     ]
     for family, probe_tasks, grader_kind in probe_batches:
         await _run_probe_family(
