@@ -79,6 +79,12 @@ async def _completion_tokens(metrics: list[str], mlx_url: str, model: str, smoke
     report: dict = {"per_task": {"fusion-harness": own_rows, "langgraph": rival_rows}}
     for side, rows in report["per_task"].items():
         completed = [r for r in rows if r["passed"]]
+        # Issue #142: all-attempt metric — total measured tokens across ALL
+        # attempts (failures/rework included) per unique accepted item. The
+        # legacy tokens_per_completed_task keeps its historical denominator.
+        accepted_ids = {r["task_id"] for r in completed}
+        from .accounting import ACCOUNTING_VERSION, SCHEMA_VERSION
+
         report[side] = {
             "completion_rate": round(len(completed) / len(rows), 4) if rows else 0.0,
             "tokens_per_completed_task": round(
@@ -86,7 +92,18 @@ async def _completion_tokens(metrics: list[str], mlx_url: str, model: str, smoke
             )
             if completed
             else None,
+            "all_attempt_tokens_per_accepted_item": round(
+                sum(r["tokens_in"] + r["tokens_out"] for r in rows) / len(accepted_ids), 1
+            )
+            if accepted_ids
+            else None,
             "wall_s_total": round(sum(r["wall_s"] for r in rows), 2),
+            "schema_version": SCHEMA_VERSION,
+            "accounting_version": ACCOUNTING_VERSION,
+            "cohort": f"compare-suite:{side}",
+            "as_of": datetime.date.today().isoformat(),
+            "sample_count": len(rows),
+            "complete": bool(rows),
         }
     return report
 
@@ -193,11 +210,17 @@ def render_markdown(report: dict) -> str:
             lines.append(f"- completion/tokens status: {m['completion']['status']}")
         lines.append("")
     if "tokens" in m:
-        lines.append("| side | tokens / completed task |")
-        lines.append("|---|---|")
+        lines.append("| side | tokens / completed task | all-attempt tokens / accepted item |")
+        lines.append("|---|---|---|")
         for side in ("fusion-harness", "langgraph"):
-            v = m["tokens"][side]["tokens_per_completed_task"]
-            lines.append(f"| {side} | {v if v is not None else 'n/a (no completions)'} |")
+            t = m["tokens"][side]
+            v = t["tokens_per_completed_task"]
+            a = t.get("all_attempt_tokens_per_accepted_item")
+            suffix = " (lower bound)" if t.get("complete") is False else ""
+            lines.append(
+                f"| {side} | {v if v is not None else 'n/a (no completions)'} | "
+                f"{a if a is not None else 'n/a (no accepted items)'}{suffix} |"
+            )
         lines.append("")
     if "hitl" in m:
         lines.append("| side | kill-9 mid-wait -> resumed | resume wall (s) |")
