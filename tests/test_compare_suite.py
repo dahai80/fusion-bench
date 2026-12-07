@@ -660,10 +660,10 @@ class TestGoldenBills:
 
 class TestAllAttemptMetricColumn:
     def test_tokens_block_carries_new_column_and_provenance(self, monkeypatch, tmp_path):
-        from fusion_bench.compare_suite import compare, tasks as tasks_mod
+        from fusion_bench.compare_suite import compare
+        from fusion_bench.compare_suite import tasks as tasks_mod
 
         own_row = {"task_id": "t1", "passed": True, "tokens_in": 100, "tokens_out": 50, "llm_calls": 1, "wall_s": 1.0}
-        rival_row = {"task_id": "t1", "passed": False, "tokens_in": 200, "tokens_out": 20, "llm_calls": 2, "wall_s": 2.0}
         task = tasks_mod.SUITE_TASKS[0]
 
         class FakeClient:
@@ -681,7 +681,9 @@ class TestAllAttemptMetricColumn:
         monkeypatch.setattr("fusion_bench.compare_suite.langgraph_rival.build_agent", lambda m, ws: None)
         monkeypatch.setattr(
             "fusion_bench.compare_suite.langgraph_rival.run_task",
-            lambda graph, instruction, thread_id: {"usage": {"input_tokens": 200, "output_tokens": 20, "llm_calls": 2, "wall_ms": 2000}},
+            lambda graph, instruction, thread_id: {
+                "usage": {"input_tokens": 200, "output_tokens": 20, "llm_calls": 2, "wall_ms": 2000}
+            },
         )
         monkeypatch.setattr("fusion_bench.compare_suite.rival_chat.MlxChatModel", FakeModel)
         monkeypatch.setattr("fusion_bench.harness_bench.model_client.ModelClient", FakeClient)
