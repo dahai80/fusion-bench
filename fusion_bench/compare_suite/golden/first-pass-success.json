@@ -1,0 +1,50 @@
+{
+  "schema_version": "1.0.0",
+  "accounting_version": "1.0.0",
+  "cohort": "golden-first-pass-success",
+  "work_item": {
+    "tenant_id": "tenant-a",
+    "product": "compare-suite",
+    "work_item_id": "wi-golden-1",
+    "business_ref": "task/first-pass/1",
+    "task_type": "code-fix",
+    "accepted_rule_version": "verify-v1",
+    "final_status": "accepted",
+    "final_status_at": "2026-12-07T10:00:00Z"
+  },
+  "attempts": [
+    {
+      "tenant_id": "tenant-a",
+      "product": "compare-suite",
+      "work_item_id": "wi-golden-1",
+      "run_id": "run-1",
+      "attempt_id": "att-1",
+      "trace_id": "trace-1",
+      "arm": "own",
+      "started_at": "2026-12-07T09:58:00Z"
+    }
+  ],
+  "model_calls": [
+    {
+      "logical_call_id": "call-1",
+      "upstream_call_id": "up-1",
+      "work_item_id": "wi-golden-1",
+      "attempt_id": "att-1",
+      "model": "qwen3.5-4b",
+      "usage_source": "reported",
+      "input_tokens": 4000,
+      "output_tokens": 1200
+    }
+  ],
+  "outcomes": [
+    {
+      "work_item_id": "wi-golden-1",
+      "artifact_digest": "sha256:aa11",
+      "status": "accepted",
+      "verifier": "bench-verify",
+      "verifier_version": "1",
+      "decided_at": "2026-12-07T10:00:00Z"
+    }
+  ],
+  "measured_total_tokens": 5200
+}

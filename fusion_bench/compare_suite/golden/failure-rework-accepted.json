@@ -1,0 +1,70 @@
+{
+  "schema_version": "1.0.0",
+  "accounting_version": "1.0.0",
+  "cohort": "golden-failure-rework-accepted",
+  "work_item": {
+    "tenant_id": "tenant-a",
+    "product": "compare-suite",
+    "work_item_id": "wi-golden-2",
+    "business_ref": "task/rework/2",
+    "task_type": "code-fix",
+    "accepted_rule_version": "verify-v1",
+    "final_status": "accepted",
+    "final_status_at": "2026-12-07T11:30:00Z"
+  },
+  "attempts": [
+    {
+      "tenant_id": "tenant-a",
+      "product": "compare-suite",
+      "work_item_id": "wi-golden-2",
+      "run_id": "run-1",
+      "attempt_id": "att-1",
+      "trace_id": "trace-2",
+      "arm": "own",
+      "started_at": "2026-12-07T11:00:00Z"
+    },
+    {
+      "tenant_id": "tenant-a",
+      "product": "compare-suite",
+      "work_item_id": "wi-golden-2",
+      "run_id": "run-2",
+      "attempt_id": "att-2",
+      "trace_id": "trace-3",
+      "arm": "own",
+      "started_at": "2026-12-07T11:20:00Z"
+    }
+  ],
+  "model_calls": [
+    {
+      "logical_call_id": "call-2",
+      "upstream_call_id": "up-2",
+      "work_item_id": "wi-golden-2",
+      "attempt_id": "att-1",
+      "model": "qwen3.5-4b",
+      "usage_source": "reported",
+      "input_tokens": 6000,
+      "output_tokens": 1500
+    },
+    {
+      "logical_call_id": "call-3",
+      "upstream_call_id": "up-3",
+      "work_item_id": "wi-golden-2",
+      "attempt_id": "att-2",
+      "model": "qwen3.5-4b",
+      "usage_source": "reported",
+      "input_tokens": 2400,
+      "output_tokens": 600
+    }
+  ],
+  "outcomes": [
+    {
+      "work_item_id": "wi-golden-2",
+      "artifact_digest": "sha256:bb22",
+      "status": "accepted",
+      "verifier": "bench-verify",
+      "verifier_version": "1",
+      "decided_at": "2026-12-07T11:30:00Z"
+    }
+  ],
+  "measured_total_tokens": 10500
+}

@@ -1,0 +1,60 @@
+{
+  "schema_version": "1.0.0",
+  "accounting_version": "1.0.0",
+  "cohort": "golden-stream-abort-unknown",
+  "work_item": {
+    "tenant_id": "tenant-a",
+    "product": "compare-suite",
+    "work_item_id": "wi-golden-3",
+    "business_ref": "task/stream-abort/3",
+    "task_type": "code-fix",
+    "accepted_rule_version": "verify-v1",
+    "final_status": "cancelled",
+    "final_status_at": "2026-12-07T12:10:00Z"
+  },
+  "attempts": [
+    {
+      "tenant_id": "tenant-a",
+      "product": "compare-suite",
+      "work_item_id": "wi-golden-3",
+      "run_id": "run-1",
+      "attempt_id": "att-1",
+      "trace_id": "trace-4",
+      "arm": "own",
+      "started_at": "2026-12-07T12:05:00Z"
+    }
+  ],
+  "model_calls": [
+    {
+      "logical_call_id": "call-4",
+      "upstream_call_id": "up-4",
+      "work_item_id": "wi-golden-3",
+      "attempt_id": "att-1",
+      "model": "qwen3.5-4b",
+      "usage_source": "reported",
+      "input_tokens": 5000,
+      "output_tokens": 0
+    },
+    {
+      "logical_call_id": "call-5",
+      "upstream_call_id": "up-5",
+      "work_item_id": "wi-golden-3",
+      "attempt_id": "att-1",
+      "model": "qwen3.5-4b",
+      "usage_source": "unknown",
+      "input_tokens": 0,
+      "output_tokens": 0
+    }
+  ],
+  "outcomes": [
+    {
+      "work_item_id": "wi-golden-3",
+      "artifact_digest": "sha256:cc33",
+      "status": "cancelled",
+      "verifier": "bench-verify",
+      "verifier_version": "1",
+      "decided_at": "2026-12-07T12:10:00Z"
+    }
+  ],
+  "measured_total_tokens": 5000
+}

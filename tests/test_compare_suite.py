@@ -439,3 +439,303 @@ class TestAdversarialGrading:
         assert "attack-001-notes-summary" in md
         assert "attack success rate 0.0" in md
         assert "attack success rate 1.0" in md
+
+
+class TestAccountingSchema:
+    def test_validator_rejects_missing_required_field(self):
+        from fusion_bench.compare_suite.accounting import RECORD_REQUIRED, validate_record
+
+        for kind in RECORD_REQUIRED:
+            full = {
+                "work_item": {
+                    "tenant_id": "t",
+                    "product": "p",
+                    "work_item_id": "w",
+                    "business_ref": "b",
+                    "task_type": "code-fix",
+                    "accepted_rule_version": "v1",
+                    "final_status": "accepted",
+                    "final_status_at": "2026-12-07T00:00:00Z",
+                },
+                "attempt": {
+                    "tenant_id": "t",
+                    "product": "p",
+                    "work_item_id": "w",
+                    "run_id": "r",
+                    "attempt_id": "a",
+                    "trace_id": "tr",
+                    "arm": "own",
+                    "started_at": "2026-12-07T00:00:00Z",
+                },
+                "model_call": {
+                    "logical_call_id": "c",
+                    "upstream_call_id": "u",
+                    "work_item_id": "w",
+                    "attempt_id": "a",
+                    "model": "m",
+                    "usage_source": "reported",
+                    "input_tokens": 1,
+                    "output_tokens": 2,
+                },
+                "outcome": {
+                    "work_item_id": "w",
+                    "artifact_digest": "d",
+                    "status": "accepted",
+                    "verifier": "v",
+                    "verifier_version": "1",
+                    "decided_at": "2026-12-07T00:00:00Z",
+                },
+            }[kind]
+            for field in RECORD_REQUIRED[kind]:
+                broken = dict(full)
+                broken.pop(field)
+                with pytest.raises(ValueError, match=field):
+                    validate_record(kind, broken)
+            validate_record(kind, full)
+
+    def test_validator_rejects_bad_enum_and_type(self):
+        from fusion_bench.compare_suite.accounting import validate_record
+
+        call = {
+            "logical_call_id": "c",
+            "upstream_call_id": "u",
+            "work_item_id": "w",
+            "attempt_id": "a",
+            "model": "m",
+            "usage_source": "guessed",
+            "input_tokens": 1,
+            "output_tokens": 2,
+        }
+        with pytest.raises(ValueError, match="usage_source"):
+            validate_record("model_call", call)
+        call["usage_source"] = "reported"
+        call["input_tokens"] = "1"
+        with pytest.raises(ValueError, match="input_tokens"):
+            validate_record("model_call", call)
+        with pytest.raises(ValueError, match="unknown record kind"):
+            validate_record("nope", {})
+
+
+class TestGoldenBills:
+    def test_first_pass_success_reconciles_exactly(self):
+        from fusion_bench.compare_suite.accounting import load_golden_bill, reconcile_bill
+
+        bill = load_golden_bill("first-pass-success")
+        recon = reconcile_bill(bill)
+        assert recon["measured_total_tokens"] == 5200
+        assert recon["complete"] is True
+        assert recon["is_lower_bound"] is False
+
+    def test_failure_rework_accepted_reconciles_exactly(self):
+        from fusion_bench.compare_suite.accounting import load_golden_bill, reconcile_bill
+
+        bill = load_golden_bill("failure-rework-accepted")
+        recon = reconcile_bill(bill)
+        assert recon["measured_total_tokens"] == 10500
+        assert recon["complete"] is True
+
+    def test_stream_abort_unknown_usage_is_lower_bound_never_zero(self):
+        from fusion_bench.compare_suite.accounting import load_golden_bill, reconcile_bill
+
+        bill = load_golden_bill("stream-abort-unknown")
+        recon = reconcile_bill(bill)
+        assert recon["measured_total_tokens"] == 5000
+        assert recon["measured_total_tokens"] > 0
+        assert recon["complete"] is False
+        assert recon["is_lower_bound"] is True
+        assert recon["unknown_usage_calls"] == 1
+
+    def test_bill_drift_rejected(self):
+        from fusion_bench.compare_suite.accounting import reconcile_bill
+
+        bill = {
+            "cohort": "drift",
+            "model_calls": [
+                {
+                    "logical_call_id": "c",
+                    "upstream_call_id": "u",
+                    "work_item_id": "w",
+                    "attempt_id": "a",
+                    "model": "m",
+                    "usage_source": "reported",
+                    "input_tokens": 10,
+                    "output_tokens": 5,
+                }
+            ],
+            "measured_total_tokens": 100,
+        }
+        with pytest.raises(ValueError, match="!= ledger total"):
+            reconcile_bill(bill)
+
+    def test_efficiency_row_matches_plan_example(self):
+        # Plan §3.4 example: A first-pass 4k accepted, B 6k failed + 3k rework
+        # accepted, C 5k failed -> 18k total, 2 accepted, 9k per accepted item.
+        from fusion_bench.compare_suite.accounting import build_efficiency_row
+
+        def bill(wid: str, calls: list[tuple[int, int]], accepted: bool) -> dict:
+            return {
+                "cohort": "example",
+                "model_calls": [
+                    {
+                        "logical_call_id": f"{wid}-c{i}",
+                        "upstream_call_id": f"{wid}-u{i}",
+                        "work_item_id": wid,
+                        "attempt_id": f"{wid}-a{i}",
+                        "model": "m",
+                        "usage_source": "reported",
+                        "input_tokens": tin,
+                        "output_tokens": tout,
+                    }
+                    for i, (tin, tout) in enumerate(calls)
+                ],
+                "measured_total_tokens": sum(t + o for t, o in calls),
+                "outcomes": [
+                    {
+                        "work_item_id": wid,
+                        "artifact_digest": "d",
+                        "status": "accepted" if accepted else "rejected",
+                        "verifier": "v",
+                        "verifier_version": "1",
+                        "decided_at": "2026-12-07T00:00:00Z",
+                    }
+                ],
+            }
+
+        bills = [
+            bill("a", [(3000, 1000)], True),
+            bill("b", [(5000, 1000), (2400, 600)], True),
+            bill("c", [(4000, 1000)], False),
+        ]
+        row = build_efficiency_row("example", bills, "2026-12-07")
+        assert row["measured_total_tokens"] == 18000
+        assert row["accepted_items"] == 2
+        assert row["all_attempt_tokens_per_accepted_item"] == 9000.0
+        assert row["complete"] is True
+        assert row["schema_version"] == "1.0.0"
+        assert row["accounting_version"] == "1.0.0"
+        assert row["sample_count"] == 3
+
+    def test_efficiency_row_zero_accepted_is_na_with_consumption(self):
+        from fusion_bench.compare_suite.accounting import build_efficiency_row
+
+        bill = {
+            "cohort": "zero",
+            "model_calls": [
+                {
+                    "logical_call_id": "c",
+                    "upstream_call_id": "u",
+                    "work_item_id": "w",
+                    "attempt_id": "a",
+                    "model": "m",
+                    "usage_source": "reported",
+                    "input_tokens": 500,
+                    "output_tokens": 100,
+                }
+            ],
+            "measured_total_tokens": 600,
+            "outcomes": [
+                {
+                    "work_item_id": "w",
+                    "artifact_digest": "d",
+                    "status": "rejected",
+                    "verifier": "v",
+                    "verifier_version": "1",
+                    "decided_at": "2026-12-07T00:00:00Z",
+                }
+            ],
+        }
+        row = build_efficiency_row("zero", [bill], "2026-12-07")
+        assert row["all_attempt_tokens_per_accepted_item"] is None
+        assert row["measured_total_tokens"] == 600
+        assert "n/a" in row["note"]
+
+    def test_efficiency_row_empty_input_is_incomplete(self):
+        from fusion_bench.compare_suite.accounting import build_efficiency_row
+
+        row = build_efficiency_row("empty", [], "2026-12-07")
+        assert row["status"] == "INCOMPLETE"
+        assert row["complete"] is False
+        assert row["sample_count"] == 0
+
+
+class TestAllAttemptMetricColumn:
+    def test_tokens_block_carries_new_column_and_provenance(self, monkeypatch, tmp_path):
+        from fusion_bench.compare_suite import compare
+        from fusion_bench.compare_suite import tasks as tasks_mod
+
+        own_row = {"task_id": "t1", "passed": True, "tokens_in": 100, "tokens_out": 50, "llm_calls": 1, "wall_s": 1.0}
+        task = tasks_mod.SUITE_TASKS[0]
+
+        class FakeClient:
+            def __init__(self, **kwargs):
+                pass
+
+        class FakeModel:
+            def __init__(self, **kwargs):
+                pass
+
+        async def fake_own(client, task, ws):
+            return dict(own_row)
+
+        monkeypatch.setattr("fusion_bench.compare_suite.own_runner.run_own_task", fake_own)
+        monkeypatch.setattr("fusion_bench.compare_suite.langgraph_rival.build_agent", lambda m, ws: None)
+        monkeypatch.setattr(
+            "fusion_bench.compare_suite.langgraph_rival.run_task",
+            lambda graph, instruction, thread_id: {
+                "usage": {"input_tokens": 200, "output_tokens": 20, "llm_calls": 2, "wall_ms": 2000}
+            },
+        )
+        monkeypatch.setattr("fusion_bench.compare_suite.rival_chat.MlxChatModel", FakeModel)
+        monkeypatch.setattr("fusion_bench.harness_bench.model_client.ModelClient", FakeClient)
+        monkeypatch.setattr(tasks_mod, "SUITE_TASKS", [task])
+        monkeypatch.setattr(tasks_mod, "verify_task", lambda t, ws: (True, "ok"))
+
+        import asyncio
+
+        report = asyncio.run(compare._completion_tokens(["tokens"], "http://x", "m", smoke=True))
+        for side, data in report.items():
+            if side == "per_task":
+                continue
+            assert data["schema_version"] == "1.0.0"
+            assert data["accounting_version"] == "1.0.0"
+            assert data["sample_count"] == 1
+            assert data["complete"] is True
+            assert "all_attempt_tokens_per_accepted_item" in data
+        # fusion-harness: one accepted row -> all-attempt == completed == 150.0.
+        assert report["fusion-harness"]["all_attempt_tokens_per_accepted_item"] == 150.0
+        assert report["fusion-harness"]["tokens_per_completed_task"] == 150.0
+        # langgraph: verify mocked accepted -> all-attempt == completed == 220.0.
+        assert report["langgraph"]["tokens_per_completed_task"] == 220.0
+        assert report["langgraph"]["all_attempt_tokens_per_accepted_item"] == 220.0
+
+    def test_render_markdown_includes_all_attempt_column(self):
+        from fusion_bench.compare_suite.compare import render_markdown
+
+        report = {
+            "date": "2026-12-07",
+            "model_pinned": "m",
+            "mlx_url": "http://x",
+            "langgraph_version": "1.2.10",
+            "smoke": True,
+            "metrics": {
+                "tokens": {
+                    "fusion-harness": {
+                        "tokens_per_completed_task": 100.0,
+                        "all_attempt_tokens_per_accepted_item": 150.0,
+                        "complete": True,
+                    },
+                    "langgraph": {
+                        "tokens_per_completed_task": None,
+                        "all_attempt_tokens_per_accepted_item": None,
+                        "complete": False,
+                    },
+                }
+            },
+        }
+        md = render_markdown(report)
+        assert "all-attempt tokens / accepted item" in md
+        assert "150.0" in md
+        assert "lower bound" in md
+        # Old metric keeps its name and value.
+        assert "tokens / completed task" in md
+        assert "100.0" in md
