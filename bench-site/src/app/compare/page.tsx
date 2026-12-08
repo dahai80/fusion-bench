@@ -75,7 +75,7 @@ export default function ComparePage() {
     const avgByModel = useCallback(() => {
         const groups: Record<string, number[]> = {};
         filtered.forEach((b) => {
-            const val = (b as Record<string, unknown>)[selectedMetric] as number;
+            const val = (b as unknown as Record<string, unknown>)[selectedMetric] as number;
             if (val != null && !isNaN(val)) {
                 if (!groups[b.modelName]) groups[b.modelName] = [];
                 groups[b.modelName].push(val);

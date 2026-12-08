@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { benchmarks } from "@/db/schema";
 import { eq, and, desc, asc, sql, like } from "drizzle-orm";
+import { findForbiddenFields, buildMarkdownSnippet } from "@/lib/publish.mjs";
 
 // Escape LIKE metacharacters (% and _) in user input
 function escapeLike(input: string): string {
@@ -51,6 +52,13 @@ export async function POST(request: NextRequest) {
         const validationError = validatePostBody(body);
         if (validationError) {
             return NextResponse.json({ detail: validationError }, { status: 400 });
+        }
+
+        // Anonymization boundary (issue #144): reject payloads carrying
+        // identifying fields at top level or inside the detail object.
+        const forbidden = findForbiddenFields(body);
+        if (forbidden.length > 0) {
+            return NextResponse.json({ detail: `Forbidden field(s) in anonymous submission: ${forbidden.join(", ")}` }, { status: 400 });
         }
 
         const db = getDb();
@@ -105,7 +113,15 @@ export async function POST(request: NextRequest) {
         }).returning({ id: benchmarks.id }).get();
 
         const url = `${process.env.NEXT_PUBLIC_SITE_URL || "http://bench.dpdns.org"}/benchmarks/${result.id}`;
-        return NextResponse.json({ id: result.id, url }, { status: 201 });
+        const markdown = buildMarkdownSnippet({
+            chipName: body.chip_name,
+            modelName: body.model_name,
+            quantization: body.quantization,
+            tgTps: body.tg_tps,
+            ppTps: body.pp_tps,
+            ttftMs: body.ttft_ms,
+        }, url);
+        return NextResponse.json({ id: result.id, url, markdown }, { status: 201 });
     } catch (e: unknown) {
         console.error("Benchmarks POST error:", e);
         return NextResponse.json({ detail: "Internal server error" }, { status: 500 });
