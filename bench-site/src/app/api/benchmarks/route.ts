@@ -109,7 +109,7 @@ export async function POST(request: NextRequest) {
             taskName: body.task_name || "",
             metricName: body.metric_name || "decode_speed",
             metricValue: body.metric_value ?? 0,
-            detail: body.detail || "{}",
+            detail: typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail ?? {}),
         }).returning({ id: benchmarks.id }).get();
 
         const url = `${process.env.NEXT_PUBLIC_SITE_URL || "http://bench.dpdns.org"}/benchmarks/${result.id}`;
