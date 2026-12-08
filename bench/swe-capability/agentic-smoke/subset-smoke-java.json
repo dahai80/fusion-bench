@@ -1,0 +1,165 @@
+{
+  "subset_id": "msw-v1",
+  "seed": 74,
+  "target_size": 100,
+  "source_dataset": "ByteDance-Seed/Multi-SWE-bench",
+  "source_mirror": "https://hf-mirror.com",
+  "sources": [
+    {
+      "lang": "go",
+      "source_path": "go/grpc__grpc-go_dataset.jsonl",
+      "file": "go__grpc__grpc-go_dataset.jsonl",
+      "size": 864342,
+      "sha256": "cd8984b884679c44f71c2af958d74c692f4a1feb6ec68e74b0ddc312526b4e13"
+    },
+    {
+      "lang": "go",
+      "source_path": "go/zeromicro__go-zero_dataset.jsonl",
+      "file": "go__zeromicro__go-zero_dataset.jsonl",
+      "size": 3438426,
+      "sha256": "6047e4f92571292d8fa77bb866b875930c2aa600f46d408eb02bfc7ed3e48e0f"
+    },
+    {
+      "lang": "java",
+      "source_path": "java/alibaba__fastjson2_dataset.jsonl",
+      "file": "java__alibaba__fastjson2_dataset.jsonl",
+      "size": 3658853,
+      "sha256": "7e02214eba338dcfb41c961f15cec28d299dda5c74836794463ae70a3c0832a4"
+    },
+    {
+      "lang": "java",
+      "source_path": "java/apache__dubbo_dataset.jsonl",
+      "file": "java__apache__dubbo_dataset.jsonl",
+      "size": 376821,
+      "sha256": "a12c85a7232a449cfd4f9ef93bb475a3b2193c2c0d53cd0802942259d0d3ccd6"
+    },
+    {
+      "lang": "java",
+      "source_path": "java/fasterxml__jackson-core_dataset.jsonl",
+      "file": "java__fasterxml__jackson-core_dataset.jsonl",
+      "size": 967999,
+      "sha256": "21f1f1350dcaf687840f6cf0dce4198c7958cc66cd6ab6722a0dd3a18860147e"
+    },
+    {
+      "lang": "java",
+      "source_path": "java/fasterxml__jackson-dataformat-xml_dataset.jsonl",
+      "file": "java__fasterxml__jackson-dataformat-xml_dataset.jsonl",
+      "size": 279932,
+      "sha256": "a5690cb59b2c8d244139bae8a6f99937df9aebc320bbaf9cbf8505f02c025ea9"
+    },
+    {
+      "lang": "java",
+      "source_path": "java/google__gson_dataset.jsonl",
+      "file": "java__google__gson_dataset.jsonl",
+      "size": 122857,
+      "sha256": "fc4e6547d8ccd761719c68dc09053b9e10ba9aca8db97b4b565dbf88c83473f6"
+    },
+    {
+      "lang": "java",
+      "source_path": "java/googlecontainertools__jib_dataset.jsonl",
+      "file": "java__googlecontainertools__jib_dataset.jsonl",
+      "size": 135084,
+      "sha256": "ca2b733714ff2886cc3a47df8ff50cadf74bc7afcf9bfce16ec96c666e9362f3"
+    },
+    {
+      "lang": "java",
+      "source_path": "java/mockito__mockito_dataset.jsonl",
+      "file": "java__mockito__mockito_dataset.jsonl",
+      "size": 255347,
+      "sha256": "ba9658d470f9365c764342cb41af899db0ab616c18887498e8db038bea7669bf"
+    },
+    {
+      "lang": "rust",
+      "source_path": "rust/BurntSushi__ripgrep_dataset.jsonl",
+      "file": "rust__BurntSushi__ripgrep_dataset.jsonl",
+      "size": 1583497,
+      "sha256": "e5e82e96a002feabee5693c3cbe0856e67879c74874c016347ae476b24afc53e"
+    },
+    {
+      "lang": "rust",
+      "source_path": "rust/nushell__nushell_dataset.jsonl",
+      "file": "rust__nushell__nushell_dataset.jsonl",
+      "size": 4503595,
+      "sha256": "e5f23ca6881643c58f2f2c0dd066d3a24a9dd6bc817a41a5839dd5beb3157fb9"
+    },
+    {
+      "lang": "rust",
+      "source_path": "rust/rayon-rs__rayon_dataset.jsonl",
+      "file": "rust__rayon-rs__rayon_dataset.jsonl",
+      "size": 163860,
+      "sha256": "03dbe8d22c1b61eddf3b0f729426a1f9579e9efd80bfbecf6dd68f802c2b589d"
+    },
+    {
+      "lang": "rust",
+      "source_path": "rust/serde-rs__serde_dataset.jsonl",
+      "file": "rust__serde-rs__serde_dataset.jsonl",
+      "size": 138138,
+      "sha256": "164ea8543f438b964c40e5e1cd09f5b82dc917aa5e4348b644d4b5e17e81142f"
+    },
+    {
+      "lang": "rust",
+      "source_path": "rust/sharkdp__bat_dataset.jsonl",
+      "file": "rust__sharkdp__bat_dataset.jsonl",
+      "size": 610685,
+      "sha256": "5d2a10fd1adef574b8a21c41d2f1b7bcd904e40c7c0c563c3b92efea7b576348"
+    },
+    {
+      "lang": "rust",
+      "source_path": "rust/sharkdp__fd_dataset.jsonl",
+      "file": "rust__sharkdp__fd_dataset.jsonl",
+      "size": 648192,
+      "sha256": "3e2b3862f7b17a39aa27bf03458d27204af0a5e72c71f1e6e19b2bdd52ef45ea"
+    },
+    {
+      "lang": "rust",
+      "source_path": "rust/tokio-rs__bytes_dataset.jsonl",
+      "file": "rust__tokio-rs__bytes_dataset.jsonl",
+      "size": 143947,
+      "sha256": "9516b916eb11556a27a62d79296829c821b19873fea0a9f8f02d52c043f855a0"
+    },
+    {
+      "lang": "rust",
+      "source_path": "rust/tokio-rs__tokio_dataset.jsonl",
+      "file": "rust__tokio-rs__tokio_dataset.jsonl",
+      "size": 2293852,
+      "sha256": "464a3597fe21ea64a6e62d38535aa31895939d63619bf2a695050b67d4ff56bf"
+    },
+    {
+      "lang": "rust",
+      "source_path": "rust/tokio-rs__tracing_dataset.jsonl",
+      "file": "rust__tokio-rs__tracing_dataset.jsonl",
+      "size": 2244688,
+      "sha256": "b392ef573d20e1d96c0fbc6695779db104649fbd4a3002bb210264e61ac9a63a"
+    }
+  ],
+  "pool_counts": {
+    "go": 31,
+    "java": 48,
+    "rust": 107
+  },
+  "allocation": {
+    "go": 17,
+    "java": 26,
+    "rust": 57
+  },
+  "instances": [
+    {
+      "instance_id": "alibaba__fastjson2-2775",
+      "lang": "java",
+      "repo": "fastjson2",
+      "source_file": "java__alibaba__fastjson2_dataset.jsonl"
+    },
+    {
+      "instance_id": "alibaba__fastjson2-82",
+      "lang": "java",
+      "repo": "fastjson2",
+      "source_file": "java__alibaba__fastjson2_dataset.jsonl"
+    },
+    {
+      "instance_id": "google__gson-1093",
+      "lang": "java",
+      "repo": "gson",
+      "source_file": "java__google__gson_dataset.jsonl"
+    }
+  ]
+}

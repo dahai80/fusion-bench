@@ -1,0 +1,10 @@
+098b4a772f6b67622560b6a16bb92454f37906900d2bd9e3f91672707e8aba72  subset-v1.json (full 100-instance published subset; smoke = 3 go + 3 java + 3 rust slices)
+ce291efe5cd57d88c14e6f96077edee6e00565cd6154d2453e5620baba01e09a  subset-smoke.json (9-instance smoke slice)
+8065731a4896363ebf9536c257d6e0d3bcf5617f94fc65a8605c92597a6ad683  subset-smoke-go.json
+8c0deb578a0ecb795a8bf93c5b404143e1223529201a449531cc5740478819f8  subset-smoke-java.json
+dffb61efbf789281af04b3263fbcf1bab15075fea3bd5ba8033121b44a4002f4  subset-smoke-rust.json
+fe060ce213e02a0ad749cb14a7b3b29c1d11520fc867d43d9e0f8190d151f354  episodes-go.jsonl (3 agentic episodes, Qwen3-32B-4bit)
+ca5540dbbdc796af61f0cd9aa49652c9de3881057818d8c0a64fe577df4a7ec7  episodes-java.jsonl (3 agentic episodes, Qwen3-32B-4bit)
+e93f7b1fa58fbc62b48b7d418315b6a7734e26fd6193d34782954fdc829fa842  episodes-rust.jsonl (3 agentic episodes; 1294 = token-budget generation failure)
+c7849b6dfd347637c2b53eacfaa30dc37d0b79bb230cf9c0888000b44cbf4cc6  episodes.jsonl (merged 9 rows with per-instance tokens_in/tokens_out, #78 R4)
+70595823f7a6777508c51243425be94386a8456f5bd7a93e9e6cc981ec2a082d  generation-usage.jsonl (generator per-instance usage ledger)
