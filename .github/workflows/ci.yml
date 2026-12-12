@@ -80,6 +80,8 @@ jobs:
           cache: pip
       - name: Install fusion-core (not on PyPI; issue #37 keeps pin out of package metadata)
         run: pip install "git+https://github.com/dahai80/fusion-core.git@v0.9.0"
+      - name: Install fusion-eval (private repo, not on PyPI; headtohead arm_env lives there, issue #91)
+        run: pip install "git+https://x-access-token:${{ github.token }}@github.com/dahai80/fusion-eval.git@v0.1.17"
       - name: Install with test + rival deps (compare-suite langgraph arm, issue #53)
         run: pip install -e ".[test,rival]"
       - name: Run tests
