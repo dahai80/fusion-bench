@@ -484,9 +484,10 @@ scripts/release.sh
 
 ## Changelog
 
-### v0.4.59 (2026-12-04)
+### v0.4.59 (2026-12-12)
 
 - **Feat #119 — taxonomy-guided reduced office-bench subset**. `office-bench --subset reduced-v1`: 10 tasks (one per op-type category, 10 categories partitioning the 32 core tasks) at ~1/3 engine cost. Selection offline over historical logs (local 4B full-32 run + ab2 round-2 arms; most-representative difficulty per category, deterministic tie-break); validated by Spearman rank correlation of subset-vs-full mean across 11 historical arms: rho 0.924 (p < 0.001), ab3-only holdout rho 0.883 (p = 0.020); all 10 categories keep coverage. Validation table in `benchmarks/results/office-bench/reduced-subset-validation.md`. 9 new tests (1106 collected).
+- **Fix #91 — CI installs fusion-eval for headtohead tests**. The private `dahai80/fusion-eval` package (pinned v0.1.17, authenticated clone via `${{ github.token }}`) is now installed in the test job, so the headtohead arm tests run in CI instead of silently skipping behind `pytest.importorskip("fusion_eval")`. Also fixes a ruff-format drift in `bench/swe-capability/agentic-smoke/merge_smoke.py`.
 
 ### v0.4.58 (2026-12-02)
 

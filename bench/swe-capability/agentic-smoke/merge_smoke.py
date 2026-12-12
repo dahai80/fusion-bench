@@ -61,8 +61,10 @@ def main() -> int:
     failed_gen = sum(1 for r in merged if r.get("generation_failed") is True)
     tok_in = sum(r["tokens_in"] for r in merged)
     tok_out = sum(r["tokens_out"] for r in merged)
-    print(f"merged {len(merged)} rows -> {out}: resolved={resolved} generation_failed={failed_gen} "
-          f"tokens_in={tok_in} tokens_out={tok_out}")
+    print(
+        f"merged {len(merged)} rows -> {out}: resolved={resolved} generation_failed={failed_gen} "
+        f"tokens_in={tok_in} tokens_out={tok_out}"
+    )
     return 0
 
 
