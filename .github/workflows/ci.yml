@@ -80,8 +80,15 @@ jobs:
           cache: pip
       - name: Install fusion-core (not on PyPI; issue #37 keeps pin out of package metadata)
         run: pip install "git+https://github.com/dahai80/fusion-core.git@v0.9.0"
+      # fusion-eval is a PRIVATE sibling repo. A personal account's github.token
+      # is scoped to this repo only, so the clone 404s until the owner adds a
+      # fine-grained PAT (fusion-eval: contents:read) as the FUSION_EVAL_PAT
+      # secret (see issue #147). continue-on-error keeps CI green without the
+      # secret: the headtohead arm tests then skip via importorskip, and run
+      # for real once the secret lands.
       - name: Install fusion-eval (private repo, not on PyPI; headtohead arm_env lives there, issue #91)
-        run: pip install "git+https://x-access-token:${{ github.token }}@github.com/dahai80/fusion-eval.git@v0.1.17"
+        continue-on-error: true
+        run: pip install "git+https://x-access-token:${FUSION_EVAL_PAT:-${{ github.token }}}@github.com/dahai80/fusion-eval.git@v0.1.17"
       - name: Install with test + rival deps (compare-suite langgraph arm, issue #53)
         run: pip install -e ".[test,rival]"
       - name: Run tests
