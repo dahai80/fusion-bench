@@ -164,8 +164,13 @@ class TestBenchSiteSubmitter:
             assert result["existing_id"] == 456
 
     @pytest.mark.asyncio
-    async def test_submit_error(self):
-        submitter = BenchSiteSubmitter(api_url="http://localhost:19999/api/benchmarks")
+    async def test_submit_error(self, tmp_path):
+        submitter = BenchSiteSubmitter(
+            api_url="http://localhost:19999/api/benchmarks",
+            max_attempts=2,
+            backoff_base_s=0.0,
+            spool_dir=tmp_path / "spool",
+        )
         entry = BenchSiteEntry(
             chip_name="M5",
             memory_gb=64,
@@ -179,7 +184,8 @@ class TestBenchSiteSubmitter:
         with patch("httpx.AsyncClient.post", new=AsyncMock()) as mock_post:
             mock_post.side_effect = RuntimeError("connection failed")
             result = await submitter.submit(entry)
-            assert result["status"] == "error"
+            assert result["status"] == "spooled"
+            assert "connection failed" in result["detail"]
 
     @pytest.mark.asyncio
     async def test_submit_batch(self):
@@ -217,3 +223,126 @@ class TestBenchSiteSubmitter:
             results = await submitter.submit_batch(entries)
             assert len(results) == 2
             assert results[0]["status"] == "created"
+
+
+def _make_entry(**kw) -> BenchSiteEntry:
+    defaults = dict(
+        chip_name="M5",
+        memory_gb=64,
+        gpu_cores=32,
+        model_name="test",
+        quantization="mxfp8",
+        context_length=4096,
+        pp_tps=100.0,
+        tg_tps=10.0,
+        detail={"power_state": "ac"},
+    )
+    defaults.update(kw)
+    return BenchSiteEntry(**defaults)
+
+
+def _resp(status: int, body: dict | None = None) -> MagicMock:
+    resp = MagicMock()
+    resp.status_code = status
+    resp.json.return_value = body or {}
+    resp.text = json.dumps(body or {})
+    return resp
+
+
+class TestSubmitRetryAndSpool:
+    async def test_retry_on_transient_then_created(self, tmp_path):
+        submitter = BenchSiteSubmitter(
+            api_url="http://localhost:19999/api/benchmarks",
+            backoff_base_s=0.0,
+            spool_dir=tmp_path / "spool",
+        )
+        responses = [_resp(503), _resp(429), _resp(201, {"id": 7, "url": "u"})]
+        with patch("httpx.AsyncClient.post", new=AsyncMock(side_effect=responses)) as mock_post:
+            result = await submitter.submit(_make_entry())
+        assert result["status"] == "created"
+        assert result["id"] == 7
+        assert mock_post.await_count == 3
+
+    async def test_spool_after_persistent_transient(self, tmp_path):
+        spool_dir = tmp_path / "spool"
+        submitter = BenchSiteSubmitter(
+            api_url="http://localhost:19999/api/benchmarks",
+            max_attempts=2,
+            backoff_base_s=0.0,
+            spool_dir=spool_dir,
+        )
+        with patch("httpx.AsyncClient.post", new=AsyncMock(return_value=_resp(503))):
+            result = await submitter.submit(_make_entry())
+        assert result["status"] == "spooled"
+        files = list(spool_dir.glob("*.json"))
+        assert len(files) == 1
+        record = json.loads(files[0].read_text())
+        assert record["payload"]["model_name"] == "test"
+        assert record["payload"]["detail"]  # detail serialized as JSON string
+
+    async def test_no_retry_on_client_error(self, tmp_path):
+        spool_dir = tmp_path / "spool"
+        submitter = BenchSiteSubmitter(
+            api_url="http://localhost:19999/api/benchmarks",
+            backoff_base_s=0.0,
+            spool_dir=spool_dir,
+        )
+        with patch("httpx.AsyncClient.post", new=AsyncMock(return_value=_resp(400))) as mock_post:
+            result = await submitter.submit(_make_entry())
+        assert mock_post.await_count == 1
+        assert result["status"] == "spooled"  # 400 is a real failure → spooled too
+
+    async def test_spooled_replay_deletes_on_success(self, tmp_path):
+        spool_dir = tmp_path / "spool"
+        submitter = BenchSiteSubmitter(
+            api_url="http://localhost:19999/api/benchmarks",
+            backoff_base_s=0.0,
+            spool_dir=spool_dir,
+        )
+        with patch("httpx.AsyncClient.post", new=AsyncMock(return_value=_resp(503))):
+            await submitter.submit(_make_entry())
+        files = list(spool_dir.glob("*.json"))
+        assert len(files) == 1
+        with patch("httpx.AsyncClient.post", new=AsyncMock(return_value=_resp(201, {"id": 9, "url": "u"}))):
+            results = await submitter.submit_spooled()
+        assert results[0]["status"] == "created"
+        assert list(spool_dir.glob("*.json")) == []
+
+    async def test_replay_keeps_still_failing(self, tmp_path):
+        spool_dir = tmp_path / "spool"
+        submitter = BenchSiteSubmitter(
+            api_url="http://localhost:19999/api/benchmarks",
+            backoff_base_s=0.0,
+            spool_dir=spool_dir,
+        )
+        with patch("httpx.AsyncClient.post", new=AsyncMock(return_value=_resp(503))):
+            await submitter.submit(_make_entry())
+        with patch("httpx.AsyncClient.post", new=AsyncMock(return_value=_resp(503))):
+            results = await submitter.submit_spooled()
+        assert results[0]["status"] == "failed"
+        assert len(list(spool_dir.glob("*.json"))) == 1
+
+    async def test_unreadable_spool_file_removed(self, tmp_path):
+        spool_dir = tmp_path / "spool"
+        spool_dir.mkdir()
+        bad = spool_dir / "broken.json"
+        bad.write_text("{not json")
+        submitter = BenchSiteSubmitter(
+            api_url="http://localhost:19999/api/benchmarks",
+            backoff_base_s=0.0,
+            spool_dir=spool_dir,
+        )
+        results = await submitter.submit_spooled()
+        assert results == []
+        assert not bad.exists()
+
+    async def test_entry_roundtrip(self):
+        entry = _make_entry(
+            chip_variant="ultra",
+            ttft_ms=42.5,
+            peak_memory_gb=7.1,
+            owner_hash="abc123",
+            batching_results=[{"run": 1}],
+        )
+        assert BenchSiteEntry.from_dict(entry.to_dict()) == entry
+        assert BenchSiteEntry.from_dict({}) == BenchSiteEntry()

@@ -10,13 +10,26 @@ BenchSite schema (v2 — multi-type):
 
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
+import os
 import platform
 import subprocess
+import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from ..engine.benchmark import BenchmarkResult, SpeedMetrics
+
+logger = logging.getLogger(__name__)
+
+# Server statuses worth retrying with backoff (transient upstream/load issues).
+RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
+DEFAULT_MAX_ATTEMPTS = 4
+BACKOFF_BASE_S = 1.0
+SPOOL_DIR = Path(os.environ.get("FUSION_BENCH_PENDING_DIR", Path.home() / ".fusion-bench" / "pending-bench"))
 
 _EXECUTOR_TYPE_MAP = {
     "speed": "speed",
@@ -89,6 +102,39 @@ class BenchSiteEntry:
         if self.detail:
             d["detail"] = json.dumps(self.detail, ensure_ascii=False)
         return d
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "BenchSiteEntry":
+        """Inverse of to_dict — used by the spool replay path."""
+        detail = d.get("detail")
+        if isinstance(detail, str):
+            try:
+                detail = json.loads(detail)
+            except (TypeError, ValueError):
+                detail = {"raw": detail}
+        return cls(
+            chip_name=d.get("chip_name", ""),
+            chip_variant=d.get("chip_variant", ""),
+            memory_gb=int(d.get("memory_gb", 0)),
+            gpu_cores=int(d.get("gpu_cores", 0)),
+            os_version=d.get("os_version", ""),
+            omlx_version=d.get("omlx_version", "fusion-mlx"),
+            model_name=d.get("model_name", ""),
+            quantization=d.get("quantization", ""),
+            context_length=int(d.get("context_length", 4096)),
+            pp_tps=float(d.get("pp_tps", 0.0)),
+            tg_tps=float(d.get("tg_tps", 0.0)),
+            ttft_ms=d.get("ttft_ms"),
+            peak_memory_gb=d.get("peak_memory_gb"),
+            batching_results=d.get("batching_results"),
+            owner_hash=d.get("owner_hash", ""),
+            submission_group=d.get("submission_group", "fusion-bench"),
+            benchmark_type=d.get("benchmark_type", "speed"),
+            task_name=d.get("task_name", ""),
+            metric_name=d.get("metric_name", "decode_speed"),
+            metric_value=float(d.get("metric_value", 0.0)),
+            detail=detail,
+        )
 
 
 class BenchSiteReporter:
@@ -328,19 +374,38 @@ class BenchSiteReporter:
 
 
 class BenchSiteSubmitter:
-    """Submits benchmark results to bench.dpdns.org API."""
+    """Submits benchmark results to bench.dpdns.org API.
 
-    def __init__(self, api_url: str = "https://bench.dpdns.org/api/benchmarks"):
+    Upload reliability (expert-plan hardening, issue #149): transient server
+    failures (429/5xx/network) are retried with exponential backoff; entries
+    that still fail after max_attempts are spooled to a local pending
+    directory and replayed later via submit_spooled(), so a flaky network
+    never silently drops a benchmark result.
+    """
+
+    def __init__(
+        self,
+        api_url: str = "https://bench.dpdns.org/api/benchmarks",
+        max_attempts: int = DEFAULT_MAX_ATTEMPTS,
+        backoff_base_s: float = BACKOFF_BASE_S,
+        spool_dir: Path | None = None,
+    ):
         self.api_url = api_url
+        self.max_attempts = max(1, max_attempts)
+        self.backoff_base_s = backoff_base_s
+        self.spool_dir = Path(spool_dir) if spool_dir else SPOOL_DIR
 
-    async def submit(self, entry: BenchSiteEntry) -> dict:
-        """Submit a single benchmark entry to bench-site."""
+    async def submit(self, entry: BenchSiteEntry, spool: bool = True) -> dict:
+        """Submit a single benchmark entry to bench-site with retry + spool."""
+        import asyncio
         import httpx
 
         payload = entry.to_dict()
-        try:
-            async with httpx.AsyncClient(timeout=15.0) as client:
-                resp = await client.post(self.api_url, json=payload)
+        detail = ""
+        for attempt in range(1, self.max_attempts + 1):
+            try:
+                async with httpx.AsyncClient(timeout=15.0) as client:
+                    resp = await client.post(self.api_url, json=payload)
                 if resp.status_code == 201:
                     data = resp.json()
                     return {
@@ -355,10 +420,75 @@ class BenchSiteSubmitter:
                         "existing_id": data.get("existing_id"),
                         "url": data.get("existing_url"),
                     }
+                elif resp.status_code in RETRYABLE_STATUS and attempt < self.max_attempts:
+                    delay = self.backoff_base_s * (2 ** (attempt - 1))
+                    logger.warning(
+                        "bench-site submit transient %d (attempt %d/%d), retrying in %.1fs",
+                        resp.status_code,
+                        attempt,
+                        self.max_attempts,
+                        delay,
+                    )
+                    await asyncio.sleep(delay)
+                    continue
                 else:
-                    return {"status": "error", "detail": resp.text}
+                    detail = resp.text
+                    break
+            except Exception as e:
+                detail = str(e)
+                if attempt < self.max_attempts:
+                    delay = self.backoff_base_s * (2 ** (attempt - 1))
+                    logger.warning(
+                        "bench-site submit network error (attempt %d/%d), retrying in %.1fs: %s",
+                        attempt,
+                        self.max_attempts,
+                        delay,
+                        e,
+                    )
+                    await asyncio.sleep(delay)
+                    continue
+        if spool:
+            spool_path = self._spool(payload, detail)
+            return {"status": "spooled", "spool_path": str(spool_path), "detail": detail}
+        return {"status": "failed", "detail": detail}
+
+    def _spool(self, payload: dict, detail: str) -> Path:
+        """Persist a failed payload for later replay; never raises."""
+        try:
+            self.spool_dir.mkdir(parents=True, exist_ok=True)
+            digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:12]
+            path = self.spool_dir / f"{time.strftime('%Y%m%dT%H%M%S')}-{digest}.json"
+            path.write_text(json.dumps({"payload": payload, "detail": detail}))
+            logger.warning("bench-site submit spooled to %s: %s", path, detail[:120])
+            return path
         except Exception as e:
-            return {"status": "error", "detail": str(e)}
+            logger.error("bench-site spool write failed: %s", e)
+            raise
+
+    async def submit_spooled(self, limit: int = 50) -> list[dict]:
+        """Replay spooled entries; files are deleted once created/duplicate."""
+        import asyncio
+
+        if not self.spool_dir.exists():
+            return []
+        results = []
+        for path in sorted(self.spool_dir.glob("*.json"))[:limit]:
+            try:
+                record = json.loads(path.read_text())
+                entry = BenchSiteEntry.from_dict(record["payload"])
+            except Exception as e:
+                logger.error("spool file %s unreadable, removing: %s", path, e)
+                path.unlink(missing_ok=True)
+                continue
+            result = await self.submit(entry, spool=False)
+            results.append({"file": str(path), **result})
+            if result.get("status") in ("created", "duplicate"):
+                path.unlink(missing_ok=True)
+            else:
+                # Still failing: keep the original spool file (no re-spool) and
+                # back off so a replay burst does not hammer a struggling server.
+                await asyncio.sleep(self.backoff_base_s)
+        return results
 
     async def submit_batch(self, entries: list[BenchSiteEntry]) -> list[dict]:
         """Submit multiple benchmark entries."""
@@ -373,6 +503,10 @@ class BenchSiteSubmitter:
             elif result.get("status") == "duplicate":
                 print(
                     f"  ⏭️  Duplicate: {entry.model_name} ({entry.quantization}) [{entry.benchmark_type}] → {result.get('url')}"
+                )
+            elif result.get("status") == "spooled":
+                print(
+                    f"  💾 Spooled for retry: {entry.model_name} ({entry.quantization}) [{entry.benchmark_type}] → {result.get('spool_path')}"
                 )
             else:
                 print(
