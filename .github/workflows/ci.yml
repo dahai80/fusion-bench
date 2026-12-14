@@ -88,7 +88,14 @@ jobs:
       # for real once the secret lands.
       - name: Install fusion-eval (private repo, not on PyPI; headtohead arm_env lives there, issue #91)
         continue-on-error: true
-        run: pip install "git+https://x-access-token:${FUSION_EVAL_PAT:-${{ github.token }}}@github.com/dahai80/fusion-eval.git@v0.1.17"
+        env:
+          FUSION_EVAL_PAT: ${{ secrets.FUSION_EVAL_PAT }}
+        run: |
+          # actions/checkout injects github.token as http.extraheader for
+          # github.com; that Authorization header overrides credentials in the
+          # URL, so the PAT below would never reach the server. Unset it first.
+          git config --global --unset-all http.https://github.com/.extraheader || true
+          pip install "git+https://x-access-token:${FUSION_EVAL_PAT:-${{ github.token }}}@github.com/dahai80/fusion-eval.git@v0.1.17"
       - name: Install with test + rival deps (compare-suite langgraph arm, issue #53)
         run: pip install -e ".[test,rival]"
       - name: Run tests
