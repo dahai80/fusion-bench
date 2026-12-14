@@ -104,7 +104,7 @@ class BenchSiteEntry:
         return d
 
     @classmethod
-    def from_dict(cls, d: dict[str, Any]) -> "BenchSiteEntry":
+    def from_dict(cls, d: dict[str, Any]) -> BenchSiteEntry:
         """Inverse of to_dict — used by the spool replay path."""
         detail = d.get("detail")
         if isinstance(detail, str):
@@ -398,6 +398,7 @@ class BenchSiteSubmitter:
     async def submit(self, entry: BenchSiteEntry, spool: bool = True) -> dict:
         """Submit a single benchmark entry to bench-site with retry + spool."""
         import asyncio
+
         import httpx
 
         payload = entry.to_dict()
