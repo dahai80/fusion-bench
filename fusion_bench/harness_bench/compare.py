@@ -12,6 +12,7 @@ from .model_client import ModelClient
 from .report import render_markdown
 from .runners import FusionHarnessRunner, MiniSweRunner
 from .tasks import HarnessTask, tasks_by_ids
+from .tprt import effective_tprt, naive_tokens_per_task
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,10 @@ def _aggregate(results: list[dict]) -> dict:
     tokens_out = sum(r["tokens_out"] for r in results)
     llm_calls = sum(r["llm_calls"] for r in results)
     cache_hits = sum(r["cache_hits"] for r in results)
+    one_step_misses_total = sum(r["trajectory"]["one_step_misses"] for r in results)
+    episodes = [
+        {"resolved": r["passed"], "tokens": {"prefill": r["tokens_in"], "decode": r["tokens_out"]}} for r in results
+    ]
     return {
         "runs": runs,
         "success_rate": round(passed / runs, 4) if runs else 0.0,
@@ -55,7 +60,9 @@ def _aggregate(results: list[dict]) -> dict:
         "wall_s_total": round(sum(r["wall_s"] for r in results), 3),
         "steps_mean": round(_mean([r["steps"] for r in results]), 2),
         "detours_total": sum(r["trajectory"]["detours"] for r in results),
-        "one_step_misses_total": sum(r["trajectory"]["one_step_misses"] for r in results),
+        "one_step_misses_total": one_step_misses_total,
+        "effective_tprt": effective_tprt(episodes),
+        "naive_tokens_per_task": naive_tokens_per_task(episodes),
     }
 
 
@@ -73,10 +80,16 @@ async def run_comparison(
     out_dir: str | Path | None = None,
     keep_workspaces: bool = False,
     tasks: list[HarnessTask] | None = None,
+    abba: bool = False,
 ) -> dict:
     """Run the full comparison. Returns the report dict; writes JSON+MD when out_dir given."""
     harnesses = harnesses or ["mini-swe", "fusion-harness"]
     suite = tasks if tasks is not None else tasks_by_ids(task_ids)
+    if abba:
+        if len(harnesses) != 2:
+            raise ValueError("ABBA comparison needs exactly two harnesses")
+        if runs < 4 or runs % 2:
+            raise ValueError("ABBA needs an even --runs >= 4 per harness (8 runs total)")
     report: dict = {
         "schema": "fusion-bench/harness-comparison@v1",
         "model": model,
@@ -94,6 +107,22 @@ async def run_comparison(
     }
     cost_table = report["cost_table"]
     for task in suite:
+        if abba:
+            await _run_abba_task(
+                task,
+                harnesses,
+                runs,
+                model,
+                max_steps,
+                mlx_url,
+                seed,
+                budget_tokens,
+                price_in_per_m,
+                price_out_per_m,
+                keep_workspaces,
+                report,
+            )
+            continue
         report["tasks"][task.task_id] = {}
         for harness in harnesses:
             cell_results: list[dict] = []
@@ -148,6 +177,14 @@ async def run_comparison(
                 "steps_mean": round(_mean([m["steps_mean"] for m in harness_cells]), 2),
                 "detours_total": sum(m["detours_total"] for m in harness_cells),
                 "one_step_misses_total": sum(m["one_step_misses_total"] for m in harness_cells),
+                "effective_tprt": effective_tprt(
+                    [
+                        {"resolved": r["passed"], "tokens": {"prefill": r["tokens_in"], "decode": r["tokens_out"]}}
+                        for cell in report["tasks"].values()
+                        if harness in cell
+                        for r in cell[harness]["runs"]
+                    ]
+                ),
             }
     total_cost = {
         harness: round(sum(row["cost_usd"] for row in cost_table if row["harness"] == harness), 6)
@@ -157,6 +194,69 @@ async def run_comparison(
     if out_dir is not None:
         _write_report(report, Path(out_dir))
     return report
+
+
+async def _run_abba_task(
+    task, harnesses, runs, model, max_steps, mlx_url, seed, budget_tokens, price_in, price_out, keep, report
+):
+    from .abba import EnvironmentProbe, abba_schedule, split_warmup_steady
+
+    schedule = [harnesses[0] if role == "A" else harnesses[1] for role in abba_schedule(runs * 2)]
+    cells = {h: [] for h in harnesses}
+    turns = []
+    logger.info("ABBA task=%s schedule=%s", task.task_id, schedule)
+    for index, harness in enumerate(schedule):
+        workspace = Path(tempfile.mkdtemp(prefix=f"hb-{task.task_id}-{harness}-"))
+        try:
+            client = ModelClient(base_url=mlx_url, model=model, seed=seed)
+            result = await _make_runner(harness, client, max_steps, budget_tokens).run(task, workspace)
+            entry = result.to_dict()
+            entry["run"] = len(cells[harness]) + 1
+            entry["role_switched"] = index == 0 or harness != schedule[index - 1]
+            entry["trajectory"] = score_trajectory(result.actions, task.reference_actions, result.passed)
+            entry["cost_usd"] = round(_cost_usd(result.tokens_in, result.tokens_out, price_in, price_out), 6)
+            cells[harness].append(entry)
+            turns.append({"role_switched": entry["role_switched"], "wall_s": result.wall_s, "error": result.error})
+            report["cost_table"].append(
+                {
+                    "task": task.task_id,
+                    "harness": harness,
+                    "run": entry["run"],
+                    "tokens_in": result.tokens_in,
+                    "tokens_out": result.tokens_out,
+                    "llm_calls": result.llm_calls,
+                    "cache_hits": result.cache_hits,
+                    "cost_usd": entry["cost_usd"],
+                }
+            )
+            if result.error:
+                report["errors"].append(f"{harness}/{task.task_id}/run{entry['run']}: {result.error}")
+        finally:
+            if keep:
+                logger.info("workspace kept: %s", workspace)
+            else:
+                shutil.rmtree(workspace, ignore_errors=True)
+    steady = split_warmup_steady(turns)["steady"]
+    midpoint = len(steady) // 2
+    latencies = [turn["wall_s"] for turn in steady]
+    environment = EnvironmentProbe().check(latencies[:midpoint], latencies[midpoint:], kv_evictions=0)
+    environment["kv_evictions"] = None
+    environment["kv_eviction_note"] = "Not exposed by the serving engine; no KV eviction validation was performed."
+    if len(latencies) < 2:
+        environment.update(valid=False, reason="Fewer than two steady-state runs; environment and comparison invalid.")
+    if any(turn.get("error") for turn in turns):
+        environment.update(valid=False, reason="At least one run failed; environment and comparison invalid.")
+    if not environment["valid"]:
+        report["errors"].append(f"{task.task_id}: ABBA environment invalid: {environment['reason']}")
+    report["tasks"][task.task_id] = {
+        h: {
+            "metrics": _aggregate(cells[h]),
+            "runs": cells[h],
+            "warmup_runs": [e["run"] for e in cells[h] if e["role_switched"]],
+        }
+        for h in harnesses
+    }
+    report["tasks"][task.task_id]["abba"] = {"schedule": schedule, "environment": environment}
 
 
 def _write_report(report: dict, out_dir: Path) -> tuple[Path, Path]:

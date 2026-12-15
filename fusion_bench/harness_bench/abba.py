@@ -14,16 +14,13 @@ logger = logging.getLogger(__name__)
 
 
 def abba_schedule(n_blocks: int) -> list[str]:
-    """A-B-B-A block rotation for n_blocks (must be even). Each ABBA unit
-    is 4 blocks: A,B,B,A. For n_blocks=4 the result is [A,B,B,A]; for 8
-    it is [A,A,B,B,B,B,A,A]. Odd n_blocks raises ValueError."""
-    if n_blocks % 2 != 0:
-        raise ValueError("ABBA rotation needs an even number of blocks")
-    if n_blocks == 2:
-        return ["A", "B"]
-    a = n_blocks // 4
-    b = n_blocks // 2
-    return ["A"] * a + ["B"] * b + ["A"] * a
+    """A-B-B-A block rotation for n_blocks (positive multiple of four).
+    For 4 the result is [A,B,B,A]; for 8 [A,B,B,A,A,B,B,A]. Other counts
+    raise ValueError so a harness cannot silently run an unbalanced block."""
+    if n_blocks < 4 or n_blocks % 4 != 0:
+        raise ValueError("ABBA rotation needs a positive multiple of four blocks")
+    return ["A", "B", "B", "A"] * (n_blocks // 4)
+
 
 def split_warmup_steady(turns: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     """First turn after a role switch is warmup; the rest is steady state.

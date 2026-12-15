@@ -124,7 +124,7 @@ asyncio.run(main())
 | `fusion-bench speed [--model] [--runs]` | 测试模型速度 |
 | `fusion-bench quant [--model] [--levels]` | 量化等级对比 |
 | `fusion-bench profile [--runs] [--max-tokens] [--enable-full-profile]` | 后端抽象推理性能剖析器（issue #40） |
-| `fusion-bench harness-bench --model <m> [--harnesses] [--runs]` | 同模型 harness 横评：mini-swe vs fusion-harness（issue #48） |
+| `fusion-bench harness-bench --model <m> [--harnesses] [--runs] [--abba]` | 同模型 harness 横评：mini-swe vs fusion-harness（issue #48）；`--abba --runs 4` 对称轮换并标记 warmup |
 | `fusion-bench swe-capability <generate\|run\|verify> [options]` | 经上游 docker harness 的 Multi-SWE-bench 能力评分（issues #74/#76/#78）；`--suite swebench-lite` 运行外部 50 题套件（issue #90） |
 | `fusion-bench headtohead --week <n> [--arms] [--suite]` | 每周 fusion-code vs Claude Code 外部套件对抗评测（issue #91） |
 | `fusion-bench mine --week <n> [--gateway-export] [--outcomes-dir] [--out]` | 每周难题挖掘：从网关与 fusion-code 捕获数据生成人工分诊队列 —— 仅本地只读、无 LLM 调用（issue #94） |
