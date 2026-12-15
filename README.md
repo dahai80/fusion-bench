@@ -23,7 +23,7 @@ source_of_truth:
 
 Run, benchmark, and auto-tune AI models on Apple Silicon — entirely local, no cloud, no data leaving your device.
 
-[![Tests](https://img.shields.io/badge/Tests-1195-success.svg)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-1205-success.svg)](tests/)
 [![Python](https://img.shields.io/badge/Python-3.12+-3776AB.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![CI](https://github.com/dahai80/fusion-bench/actions/workflows/ci.yml/badge.svg)](https://github.com/dahai80/fusion-bench/actions/workflows/ci.yml)
@@ -254,8 +254,14 @@ Metrics per task x harness: success rate, tokens in/out, cache hit rate (`X-Cach
 ```bash
 fusion-bench harness-bench --model mlx-community--Qwen3.5-4B-MLX-4bit \
     --mlx-url http://localhost:11434/v1 --runs 1
+
+# Counterbalanced A-B-B-A order, four runs per harness; warmup runs are tagged.
+fusion-bench harness-bench --model mlx-community--Qwen3.5-4B-MLX-4bit \
+    --mlx-url http://localhost:11432/v1 --runs 4 --abba
 # report: benchmarks/results/harness-comparison/report.{json,md}
 ```
+
+Reports include effective TPRT (weighted tokens per resolved task, undefined when zero tasks resolve). ABBA marks role-switch runs as warmup and reports steady-state timing drift. The serving engine does not expose KV-eviction telemetry, so the report explicitly marks that check unavailable rather than claiming it passed.
 
 The `fusion-harness` arm needs `fusion_harness` importable (pure stdlib): `pip install -e fusion-harness`. Without it the arm reports a skip error and `mini-swe` still runs. Also exposed as the `harness-bench` executor plugin (L4) for Pipeline/REST scheduling. Sample report: `benchmarks/results/harness-comparison/`.
 

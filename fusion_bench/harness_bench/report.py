@@ -84,6 +84,25 @@ def render_markdown(report: dict) -> str:
         )
     parts += ["", "## Per-task comparison", "", render_task_tables(report)]
     parts += ["## Per-run cost table", "", render_cost_table(report), ""]
+    parts += [
+        "## Effective TPRT (weighted tokens per resolved task)",
+        "",
+        "| harness | TPRT | resolved | total |",
+        "|---|---|---|---|",
+    ]
+    for harness in report["harnesses"]:
+        tprt = report["summary"].get(harness, {}).get("effective_tprt", {})
+        parts.append(
+            f"| {harness} | {_fmt(tprt.get('tprt'))} | {tprt.get('n_resolved', 0)} | {tprt.get('n_total', 0)} |"
+        )
+    parts.append("")
+    for task_id, cells in report["tasks"].items():
+        if "abba" not in cells:
+            continue
+        env = cells["abba"]["environment"]
+        parts.append(
+            f"ABBA `{task_id}`: order={','.join(cells['abba']['schedule'])}; environment_valid={env['valid']}; {env.get('reason', '')}; {env.get('kv_eviction_note', '')}"
+        )
     if report.get("errors"):
         parts += ["## Errors", ""] + [f"- {e}" for e in report["errors"]] + [""]
     return "\n".join(parts)

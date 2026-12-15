@@ -172,6 +172,7 @@ def main():
     hb_parser.add_argument("--tasks", default="", help="Comma-separated task ids (default: all builtin tasks)")
     hb_parser.add_argument("--harnesses", default="mini-swe,fusion-harness", help="Comma-separated harnesses")
     hb_parser.add_argument("--runs", type=int, default=1, help="Runs per task x harness cell")
+    hb_parser.add_argument("--abba", action="store_true", help="Two-harness A/B/B/A order per task; mark warmup runs")
     hb_parser.add_argument("--max-steps", type=int, default=8, help="Max agent loop steps per run")
     hb_parser.add_argument("--budget-tokens", type=int, default=100000, help="fusion-harness per-run token budget")
     hb_parser.add_argument("--price-in-per-m", type=float, default=0.0, help="Cost per million input tokens (USD)")
@@ -1470,6 +1471,7 @@ async def cmd_harness_bench(args):
         price_in_per_m=args.price_in_per_m,
         price_out_per_m=args.price_out_per_m,
         out_dir=out_dir,
+        abba=args.abba,
     )
     from fusion_bench.harness_bench.report import render_markdown
 
