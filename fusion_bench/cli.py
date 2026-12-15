@@ -532,12 +532,16 @@ def main():
     benchsite_parser = subparsers.add_parser("bench-site", help="Manage bench-site web UI")
     benchsite_parser.add_argument(
         "action",
-        choices=["dev", "build", "deploy", "stats"],
-        help="Action: dev/build/deploy/stats",
+        choices=["dev", "build", "deploy", "stats", "retry-pending"],
+        help="Action: dev/build/deploy/stats/retry-pending",
     )
     benchsite_parser.add_argument("--port", type=int, default=11468, help="Dev server port (default: 11468)")
     benchsite_parser.add_argument("--skip-build", action="store_true", help="Deploy: skip build step")
     benchsite_parser.add_argument("--skip-restart", action="store_true", help="Deploy: skip service restart")
+    benchsite_parser.add_argument("--limit", type=int, default=50, help="Maximum pending submissions to retry")
+    benchsite_parser.add_argument(
+        "--api-url", default="https://bench.dpdns.org/api/benchmarks", help="Submission API URL"
+    )
 
     # baseline
     baseline_parser = subparsers.add_parser("baseline", help="Manage named baselines")
@@ -1714,8 +1718,32 @@ def cmd_serve(args):
 
 
 def cmd_bench_site(args):
-    """Manage bench-site web UI (dev/build/deploy/stats)."""
+    """Manage bench-site web UI (dev/build/deploy/stats/retry-pending)."""
     import subprocess
+
+    if args.action == "retry-pending":
+        import asyncio
+        import logging
+
+        from .reporter.bench_site import BenchSiteSubmitter
+
+        logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+        submitter = BenchSiteSubmitter(api_url=args.api_url)
+        results = asyncio.run(submitter.submit_spooled(limit=args.limit))
+        if not results:
+            print(f"No pending submissions in {submitter.spool_dir}")
+            return
+        counts = {
+            status: sum(r.get("status") == status for r in results) for status in ("created", "duplicate", "failed")
+        }
+        for result in results:
+            print(f"  {result['status']}: {Path(result['file']).name} {result.get('url') or result.get('detail', '')}")
+        print(
+            f"Retried {len(results)}: {counts['created']} created, {counts['duplicate']} duplicate, {counts['failed']} failed"
+        )
+        if counts["failed"]:
+            raise SystemExit(1)
+        return
 
     bench_site_dir = Path(__file__).resolve().parent.parent / "bench-site"
 

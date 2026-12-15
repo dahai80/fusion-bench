@@ -109,6 +109,8 @@ async def main():
 asyncio.run(main())
 ```
 
+远程 HTTP 提交遇到 429、5xx 或网络错误会指数退避重试四次；仍失败时保存到 `~/.fusion-bench/pending-bench/`，不会静默丢失结果。运行 `fusion-bench bench-site retry-pending` 重传待提交结果。提交接口默认限制每个客户端 IP 每分钟 30 次，服务端可用 `BENCH_SUBMIT_RATE_LIMIT` 调整。
+
 ---
 
 ## CLI 参考

@@ -396,7 +396,12 @@ fusion-bench bench-site deploy
 
 # View database statistics
 fusion-bench bench-site stats
+
+# Replay failed HTTP submissions saved in ~/.fusion-bench/pending-bench/
+fusion-bench bench-site retry-pending
 ```
+
+HTTP submissions retry transient failures (429/5xx/network errors) four times with exponential backoff, then save the payload locally instead of dropping the result. The submission endpoint limits each client IP to 30 requests per minute (`BENCH_SUBMIT_RATE_LIMIT` overrides this on the server).
 
 ### Manual (without CLI)
 
