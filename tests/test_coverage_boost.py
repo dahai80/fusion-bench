@@ -1088,9 +1088,7 @@ class TestBenchSiteSubmitter:
         mock_httpx.AsyncClient = MagicMock(return_value=mock_client)
 
         entry = BenchSiteEntry(chip_name="M2", memory_gb=16, gpu_cores=10)
-        submitter = BenchSiteSubmitter(
-            max_attempts=1, backoff_base_s=0.0, spool_dir=tmp_path
-        )
+        submitter = BenchSiteSubmitter(max_attempts=1, backoff_base_s=0.0, spool_dir=tmp_path)
 
         with patch.dict("sys.modules", {"httpx": mock_httpx}):
             result = await submitter.submit(entry)
@@ -1111,9 +1109,7 @@ class TestBenchSiteSubmitter:
         mock_httpx.AsyncClient = MagicMock(return_value=mock_client)
 
         entry = BenchSiteEntry(chip_name="M2", memory_gb=16, gpu_cores=10)
-        submitter = BenchSiteSubmitter(
-            max_attempts=1, backoff_base_s=0.0, spool_dir=tmp_path
-        )
+        submitter = BenchSiteSubmitter(max_attempts=1, backoff_base_s=0.0, spool_dir=tmp_path)
 
         with patch.dict("sys.modules", {"httpx": mock_httpx}):
             result = await submitter.submit(entry)
@@ -1182,9 +1178,7 @@ class TestBenchSiteSubmitter:
                 gpu_cores=10,
             ),
         ]
-        submitter = BenchSiteSubmitter(
-            max_attempts=1, backoff_base_s=0.0, spool_dir=tmp_path
-        )
+        submitter = BenchSiteSubmitter(max_attempts=1, backoff_base_s=0.0, spool_dir=tmp_path)
 
         with patch.dict("sys.modules", {"httpx": mock_httpx}):
             results = await submitter.submit_batch(entries)
