@@ -1072,7 +1072,7 @@ class TestBenchSiteSubmitter:
         assert result["status"] == "duplicate"
 
     @pytest.mark.asyncio
-    async def test_submit_error_status(self):
+    async def test_submit_error_status(self, tmp_path):
         from fusion_bench.reporter.bench_site import BenchSiteEntry, BenchSiteSubmitter
 
         mock_resp = MagicMock()
@@ -1088,15 +1088,16 @@ class TestBenchSiteSubmitter:
         mock_httpx.AsyncClient = MagicMock(return_value=mock_client)
 
         entry = BenchSiteEntry(chip_name="M2", memory_gb=16, gpu_cores=10)
-        submitter = BenchSiteSubmitter()
+        submitter = BenchSiteSubmitter(max_attempts=1, backoff_base_s=0.0, spool_dir=tmp_path)
 
         with patch.dict("sys.modules", {"httpx": mock_httpx}):
             result = await submitter.submit(entry)
 
-        assert result["status"] == "error"
+        assert result["status"] == "spooled"
+        assert len(list(tmp_path.glob("*.json"))) == 1
 
     @pytest.mark.asyncio
-    async def test_submit_exception(self):
+    async def test_submit_exception(self, tmp_path):
         from fusion_bench.reporter.bench_site import BenchSiteEntry, BenchSiteSubmitter
 
         mock_client = MagicMock()
@@ -1108,15 +1109,16 @@ class TestBenchSiteSubmitter:
         mock_httpx.AsyncClient = MagicMock(return_value=mock_client)
 
         entry = BenchSiteEntry(chip_name="M2", memory_gb=16, gpu_cores=10)
-        submitter = BenchSiteSubmitter()
+        submitter = BenchSiteSubmitter(max_attempts=1, backoff_base_s=0.0, spool_dir=tmp_path)
 
         with patch.dict("sys.modules", {"httpx": mock_httpx}):
             result = await submitter.submit(entry)
 
-        assert result["status"] == "error"
+        assert result["status"] == "spooled"
+        assert len(list(tmp_path.glob("*.json"))) == 1
 
     @pytest.mark.asyncio
-    async def test_submit_batch(self, capsys):
+    async def test_submit_batch(self, capsys, tmp_path):
         from fusion_bench.reporter.bench_site import BenchSiteEntry, BenchSiteSubmitter
 
         mock_resp_created = MagicMock()
@@ -1176,7 +1178,7 @@ class TestBenchSiteSubmitter:
                 gpu_cores=10,
             ),
         ]
-        submitter = BenchSiteSubmitter()
+        submitter = BenchSiteSubmitter(max_attempts=1, backoff_base_s=0.0, spool_dir=tmp_path)
 
         with patch.dict("sys.modules", {"httpx": mock_httpx}):
             results = await submitter.submit_batch(entries)
@@ -1184,7 +1186,8 @@ class TestBenchSiteSubmitter:
         assert len(results) == 3
         assert results[0]["status"] == "created"
         assert results[1]["status"] == "duplicate"
-        assert results[2]["status"] == "error"
+        assert results[2]["status"] == "spooled"
+        assert len(list(tmp_path.glob("*.json"))) == 1
 
 
 # ── BenchSiteDB coverage (lines 60-71, 173->177, 243-244, 247-251, 249-250) ──

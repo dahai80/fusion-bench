@@ -3,6 +3,7 @@ import { getDb } from "@/db";
 import { benchmarks } from "@/db/schema";
 import { eq, and, desc, asc, sql, like } from "drizzle-orm";
 import { findForbiddenFields, buildMarkdownSnippet } from "@/lib/publish.mjs";
+import { checkRateLimit } from "@/lib/ratelimit.mjs";
 
 // Escape LIKE metacharacters (% and _) in user input
 function escapeLike(input: string): string {
@@ -40,6 +41,18 @@ function validatePostBody(body: Record<string, unknown>): string | null {
 
 export async function POST(request: NextRequest) {
     try {
+        // Anonymous anti-abuse: sliding-window limit per client IP (issue #149).
+        const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
+            || request.headers.get("x-real-ip")
+            || undefined;
+        const rl = checkRateLimit(ip);
+        if (!rl.allowed) {
+            return NextResponse.json(
+                { detail: `Rate limit exceeded, retry in ${rl.retryAfterSec}s` },
+                { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } },
+            );
+        }
+
         const body = await request.json();
 
         const required = ["chip_name", "memory_gb", "gpu_cores", "model_name", "quantization", "context_length", "submission_group"];
