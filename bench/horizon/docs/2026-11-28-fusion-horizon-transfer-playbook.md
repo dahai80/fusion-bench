@@ -1,3 +1,19 @@
+---
+doc_id: fusion-bench/horizon-transfer-playbook
+product: fusion-bench
+class: platform
+entry: service
+doc_type: architecture
+title: { zh: "fusion-horizon 迁移手册", en: "fusion-horizon transfer playbook" }
+audience: engineer
+status: stable
+version: 0.1.0
+updated: 2026-12-17
+owner: "@dahai"
+source_of_truth:
+  - bench/horizon/docs/2026-11-28-fusion-horizon-transfer-playbook.md
+---
+
 # fusion-horizon: Compiled Orchestration at Hour Scale — Transfer Playbook and Public-Claim Draft
 
 **Status**: DRAFT for the public watermark claim. Publication gated on the agreed trigger (public claim + third-party rerun demand). All numbers below are from reproducible artifacts in `factory-software/experiments/long-horizon/` unless marked otherwise.
@@ -54,7 +70,7 @@ explore once (dynamic, ~24k tok, 120-step budget)
 | 20 structures × 10 fresh fault seeds (200–209) | v9 | **200/200** strict, 0 alignment failures, 0–264 tok |
 | real cowork registry vocabulary (24 nodes, production descriptions) | v11 | 10/10 strict, alignment bijective at 2640 tok |
 
-The v8+v9 numbers meet the pre-registered public-claim bar (≥20 structures × 10 fault seeds × strict predicate) on both axes. Alignment is seed-robust and bijection-enforced (structural validator, not just output predicate).
+The v8+v9 numbers meet the pre-registered public-claim bar (≥20 structures × 10 fault seeds × strict predicate) on both axes. Alignment is seed-stable and bijection-enforced (structural validator, not just output predicate).
 
 ## 5. Real-system validation
 

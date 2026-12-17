@@ -1,3 +1,19 @@
+---
+doc_id: fusion-bench/horizon-tb-proposal
+product: fusion-bench
+class: platform
+entry: service
+doc_type: guide
+title: { zh: "终端基准长时程故障任务提案", en: "Terminal-Bench long-horizon fault task proposal" }
+audience: engineer
+status: stable
+version: 0.1.0
+updated: 2026-12-17
+owner: "@dahai"
+source_of_truth:
+  - bench/horizon/docs/PROPOSAL-terminal-bench-long-horizon-faults.md
+---
+
 # Proposal: Fault-Injected Long-Horizon Tasks for Terminal-Bench / Harbor
 
 **To**: laude-institute/terminal-bench maintainers and community

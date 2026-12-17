@@ -1,3 +1,19 @@
+---
+doc_id: fusion-bench/horizon-suite
+product: fusion-bench
+class: platform
+entry: service
+doc_type: readme
+title: { zh: "fusion-horizon 长时程编排耐久性套件", en: "fusion-horizon orchestration durability suite" }
+audience: engineer
+status: stable
+version: 0.1.0
+updated: 2026-12-17
+owner: "@dahai"
+source_of_truth:
+  - bench/horizon/README.md
+---
+
 # fusion-horizon
 
 Hours-scale orchestration durability benchmark: 25-step tasks, five fault
