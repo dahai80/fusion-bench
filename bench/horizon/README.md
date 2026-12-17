@@ -163,4 +163,6 @@ ecosystem: [harbor-framework/terminal-bench-1#1481](https://github.com/harbor-fr
 with two exemplar tasks ported into TB format as
 [PR #1482](https://github.com/harbor-framework/terminal-bench-1/pull/1482)
 (`flaky-api-pipeline`, `crash-resume-checkpoint` — both deterministic,
-pytest-graded with evidence-anchored verifiers).
+pytest-graded with evidence-anchored verifiers). Those two tasks are mirrored
+in this repo under `tb_tasks/` (see `tb_tasks/README.md`); their offline
+end-to-end grader tests run with `pytest bench/horizon/test_tb_tasks.py -q`.
