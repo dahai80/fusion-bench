@@ -1,3 +1,19 @@
+---
+doc_id: fusion-bench/horizon-tb-tasks
+product: fusion-bench
+class: platform
+entry: service
+doc_type: guide
+title: { zh: "终端基准故障恢复任务", en: "Terminal-Bench fault-recovery tasks" }
+audience: engineer
+status: stable
+version: 0.1.0
+updated: 2026-12-17
+owner: "@dahai"
+source_of_truth:
+  - bench/horizon/tb_tasks/README.md
+---
+
 # Fault-recovery tasks (Terminal-Bench format)
 
 Two deterministic, evidence-anchored fault-injection tasks, authored for the
