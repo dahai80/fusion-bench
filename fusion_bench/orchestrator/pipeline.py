@@ -10,6 +10,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import time
 import uuid
 from pathlib import Path
@@ -596,6 +597,16 @@ class Pipeline:
             overall_passed=overall_passed,
             duration_seconds=time.time() - start,
         )
+
+        if os.environ.get("FG_BENCH_L2_HMAC_SECRET") and gate_results:
+            try:
+                from ..reporter.gateway_l2 import build_gate_report, submit_l2_report
+
+                report = build_gate_report(suite_id, model, overall_passed, gate_results)
+                l2 = await submit_l2_report(report)
+                logger.info("L2 gateway report submitted: %s", l2.get("status"))
+            except Exception:
+                logger.error("L2 gateway report submission failed", exc_info=True)
 
         if not self._cancelled:
             self._remove_checkpoint(suite_id)
