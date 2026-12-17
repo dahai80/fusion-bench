@@ -1,0 +1,166 @@
+{
+  "model": "mlx-community/Qwen3-32B-4bit",
+  "cells": [
+    {
+      "cell": "struct8-scr101",
+      "structure_seed": 8,
+      "scramble_seed": 101,
+      "align_tokens": 1499,
+      "strict_ok": 1.0,
+      "avg_unknown": 1.0,
+      "rows": [
+        {
+          "task": "fam_105",
+          "strict": true,
+          "unknown": 1,
+          "tok": 131
+        },
+        {
+          "task": "fam_106",
+          "strict": true,
+          "unknown": 1,
+          "tok": 130
+        },
+        {
+          "task": "fam_107",
+          "strict": true,
+          "unknown": 1,
+          "tok": 260
+        },
+        {
+          "task": "fam_108",
+          "strict": true,
+          "unknown": 1,
+          "tok": 130
+        },
+        {
+          "task": "fam_109",
+          "strict": true,
+          "unknown": 1,
+          "tok": 129
+        }
+      ]
+    },
+    {
+      "cell": "struct8-scr202",
+      "structure_seed": 8,
+      "scramble_seed": 202,
+      "align_tokens": 1489,
+      "strict_ok": 1.0,
+      "avg_unknown": 1.0,
+      "rows": [
+        {
+          "task": "fam_105",
+          "strict": true,
+          "unknown": 1,
+          "tok": 0
+        },
+        {
+          "task": "fam_106",
+          "strict": true,
+          "unknown": 1,
+          "tok": 132
+        },
+        {
+          "task": "fam_107",
+          "strict": true,
+          "unknown": 1,
+          "tok": 131
+        },
+        {
+          "task": "fam_108",
+          "strict": true,
+          "unknown": 1,
+          "tok": 129
+        },
+        {
+          "task": "fam_109",
+          "strict": true,
+          "unknown": 1,
+          "tok": 131
+        }
+      ]
+    },
+    {
+      "cell": "struct8-scr303",
+      "structure_seed": 8,
+      "scramble_seed": 303,
+      "align_tokens": 1516,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "rows": [
+        {
+          "task": "fam_105",
+          "strict": true,
+          "unknown": 0,
+          "tok": 132
+        },
+        {
+          "task": "fam_106",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_107",
+          "strict": true,
+          "unknown": 0,
+          "tok": 132
+        },
+        {
+          "task": "fam_108",
+          "strict": true,
+          "unknown": 0,
+          "tok": 261
+        },
+        {
+          "task": "fam_109",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        }
+      ]
+    },
+    {
+      "cell": "struct9-scr404",
+      "structure_seed": 9,
+      "scramble_seed": 404,
+      "align_tokens": 1505,
+      "strict_ok": 1.0,
+      "avg_unknown": 1.0,
+      "rows": [
+        {
+          "task": "fam_105",
+          "strict": true,
+          "unknown": 1,
+          "tok": 131
+        },
+        {
+          "task": "fam_106",
+          "strict": true,
+          "unknown": 1,
+          "tok": 0
+        },
+        {
+          "task": "fam_107",
+          "strict": true,
+          "unknown": 1,
+          "tok": 260
+        },
+        {
+          "task": "fam_108",
+          "strict": true,
+          "unknown": 1,
+          "tok": 130
+        },
+        {
+          "task": "fam_109",
+          "strict": true,
+          "unknown": 1,
+          "tok": 260
+        }
+      ]
+    }
+  ],
+  "mean_strict": 1.0
+}

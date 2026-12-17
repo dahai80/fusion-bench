@@ -1,0 +1,134 @@
+{
+  "plan": {
+    "steps": [
+      {
+        "tool": "fetch_source_0"
+      },
+      {
+        "tool": "fetch_source_9"
+      },
+      {
+        "tool": "fetch_source_18"
+      },
+      {
+        "tool": "parse_payload_1",
+        "when": {
+          "gte": 0.1,
+          "var": "fetch_source_0.score"
+        }
+      },
+      {
+        "tool": "parse_payload_10",
+        "when": {
+          "gte": 0.2,
+          "var": "fetch_source_9.score"
+        }
+      },
+      {
+        "tool": "parse_payload_19",
+        "when": {
+          "gte": 0.3,
+          "var": "fetch_source_18.score"
+        }
+      },
+      {
+        "tool": "validate_schema_2",
+        "when": {
+          "gte": 0.4,
+          "var": "parse_payload_1.score"
+        }
+      },
+      {
+        "tool": "validate_schema_11",
+        "when": {
+          "gte": 0.5,
+          "var": "parse_payload_10.score"
+        }
+      },
+      {
+        "tool": "validate_schema_20",
+        "when": {
+          "gte": 0.6,
+          "var": "parse_payload_19.score"
+        }
+      },
+      {
+        "tool": "extract_fields_3",
+        "when": {
+          "gte": 4.3,
+          "var": "validate_schema_2.score"
+        }
+      },
+      {
+        "tool": "extract_fields_12",
+        "when": {
+          "gte": 4.6,
+          "var": "extract_fields_3.score"
+        }
+      },
+      {
+        "tool": "normalize_units_4",
+        "when": {
+          "gte": 4.6,
+          "var": "extract_fields_3.score"
+        }
+      },
+      {
+        "tool": "normalize_units_13"
+      },
+      {
+        "tool": "normalize_units_22"
+      },
+      {
+        "tool": "dedupe_records_5",
+        "when": {
+          "gte": 4.9,
+          "var": "normalize_units_4.score"
+        }
+      },
+      {
+        "tool": "dedupe_records_14"
+      },
+      {
+        "tool": "enrich_reference_6",
+        "when": {
+          "gte": 5.2,
+          "var": "dedupe_records_5.score"
+        }
+      },
+      {
+        "tool": "dedupe_records_23"
+      },
+      {
+        "tool": "compute_metric_7"
+      },
+      {
+        "tool": "extract_fields_21"
+      },
+      {
+        "tool": "score_confidence_8",
+        "when": {
+          "gte": 5.6,
+          "var": "enrich_reference_15.score"
+        }
+      },
+      {
+        "tool": "enrich_reference_15"
+      },
+      {
+        "tool": "compute_metric_16",
+        "when": {
+          "gte": 6.8,
+          "var": "enrich_reference_15.score"
+        }
+      },
+      {
+        "tool": "score_confidence_17"
+      },
+      {
+        "tool": "compose_reply"
+      }
+    ]
+  },
+  "n_sources": 5
+}

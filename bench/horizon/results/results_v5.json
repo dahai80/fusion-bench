@@ -1,0 +1,126 @@
+{
+  "structure_a": 7,
+  "structure_b": 8,
+  "plan_a_steps": 25,
+  "plan_b_steps": 25,
+  "n_sources_b": 5,
+  "heldout_transferred": 1.0,
+  "heldout_own": 1.0,
+  "heldout_static_floor": 0.0,
+  "rows": {
+    "transferred": [
+      {
+        "task": "fam_105",
+        "ok": true,
+        "degraded": false,
+        "wasted": 3,
+        "llm_calls": 1,
+        "tok": 129
+      },
+      {
+        "task": "fam_106",
+        "ok": true,
+        "degraded": false,
+        "wasted": 4,
+        "llm_calls": 1,
+        "tok": 130
+      },
+      {
+        "task": "fam_107",
+        "ok": true,
+        "degraded": false,
+        "wasted": 2,
+        "llm_calls": 2,
+        "tok": 256
+      },
+      {
+        "task": "fam_108",
+        "ok": true,
+        "degraded": false,
+        "wasted": 3,
+        "llm_calls": 1,
+        "tok": 127
+      },
+      {
+        "task": "fam_109",
+        "ok": true,
+        "degraded": false,
+        "wasted": 4,
+        "llm_calls": 1,
+        "tok": 127
+      }
+    ],
+    "own": [
+      {
+        "task": "fam_105",
+        "ok": true,
+        "degraded": false,
+        "wasted": 3,
+        "llm_calls": 1,
+        "tok": 129
+      },
+      {
+        "task": "fam_106",
+        "ok": true,
+        "degraded": false,
+        "wasted": 4,
+        "llm_calls": 1,
+        "tok": 130
+      },
+      {
+        "task": "fam_107",
+        "ok": true,
+        "degraded": false,
+        "wasted": 2,
+        "llm_calls": 2,
+        "tok": 256
+      },
+      {
+        "task": "fam_108",
+        "ok": true,
+        "degraded": false,
+        "wasted": 3,
+        "llm_calls": 2,
+        "tok": 252
+      },
+      {
+        "task": "fam_109",
+        "ok": true,
+        "degraded": false,
+        "wasted": 3,
+        "llm_calls": 1,
+        "tok": 127
+      }
+    ],
+    "static": [
+      {
+        "task": "fam_105",
+        "ok": false,
+        "wasted": 2
+      },
+      {
+        "task": "fam_106",
+        "ok": false,
+        "wasted": 2
+      },
+      {
+        "task": "fam_107",
+        "ok": false,
+        "wasted": 2,
+        "fail": "drift 'score'"
+      },
+      {
+        "task": "fam_108",
+        "ok": false,
+        "wasted": 0,
+        "fail": "drift 'score'"
+      },
+      {
+        "task": "fam_109",
+        "ok": false,
+        "wasted": 1
+      }
+    ]
+  },
+  "transfer_gap": 0.0
+}

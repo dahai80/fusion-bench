@@ -1,0 +1,58 @@
+{
+  "structure_b2": "seed 8, tool_prefix x_ (disjoint vocabulary)",
+  "heldout_lenient_ok": 1.0,
+  "heldout_strict_ok": 0.0,
+  "avg_unknown_steps": 24.0,
+  "rows": [
+    {
+      "task": "fam_105",
+      "ok": true,
+      "degraded": false,
+      "wasted": 0,
+      "llm_calls": 0,
+      "tok": 0,
+      "strict_ok": false,
+      "unknown_steps": 24
+    },
+    {
+      "task": "fam_106",
+      "ok": true,
+      "degraded": false,
+      "wasted": 0,
+      "llm_calls": 0,
+      "tok": 0,
+      "strict_ok": false,
+      "unknown_steps": 24
+    },
+    {
+      "task": "fam_107",
+      "ok": true,
+      "degraded": false,
+      "wasted": 0,
+      "llm_calls": 0,
+      "tok": 0,
+      "strict_ok": false,
+      "unknown_steps": 24
+    },
+    {
+      "task": "fam_108",
+      "ok": true,
+      "degraded": false,
+      "wasted": 0,
+      "llm_calls": 0,
+      "tok": 0,
+      "strict_ok": false,
+      "unknown_steps": 24
+    },
+    {
+      "task": "fam_109",
+      "ok": true,
+      "degraded": false,
+      "wasted": 0,
+      "llm_calls": 0,
+      "tok": 0,
+      "strict_ok": false,
+      "unknown_steps": 24
+    }
+  ]
+}

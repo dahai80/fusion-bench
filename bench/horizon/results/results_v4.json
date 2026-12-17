@@ -1,0 +1,76 @@
+{
+  "consensus_steps": 25,
+  "n_sources": 5,
+  "heldout_distilled": 1.0,
+  "heldout_static_floor": 0.0,
+  "rows": [
+    {
+      "task": "fam_105",
+      "ok": true,
+      "degraded": false,
+      "wasted": 3,
+      "llm_calls": 1,
+      "tok": 128
+    },
+    {
+      "task": "fam_106",
+      "ok": true,
+      "degraded": false,
+      "wasted": 4,
+      "llm_calls": 1,
+      "tok": 130
+    },
+    {
+      "task": "fam_107",
+      "ok": true,
+      "degraded": false,
+      "wasted": 2,
+      "llm_calls": 2,
+      "tok": 256
+    },
+    {
+      "task": "fam_108",
+      "ok": true,
+      "degraded": false,
+      "wasted": 3,
+      "llm_calls": 1,
+      "tok": 127
+    },
+    {
+      "task": "fam_109",
+      "ok": true,
+      "degraded": false,
+      "wasted": 4,
+      "llm_calls": 1,
+      "tok": 127
+    }
+  ],
+  "static_rows": [
+    {
+      "task": "fam_105",
+      "ok": false,
+      "wasted": 1
+    },
+    {
+      "task": "fam_106",
+      "ok": false,
+      "wasted": 1
+    },
+    {
+      "task": "fam_107",
+      "ok": false,
+      "wasted": 2
+    },
+    {
+      "task": "fam_108",
+      "ok": false,
+      "wasted": 2,
+      "fail": "drift 'score'"
+    },
+    {
+      "task": "fam_109",
+      "ok": false,
+      "wasted": 1
+    }
+  ]
+}

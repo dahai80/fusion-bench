@@ -285,6 +285,12 @@ fusion-bench headtohead --week 49 --arms cc,fc-glm --out benchmarks/results/head
 
 ---
 
+## fusion-horizon Suite (`bench/horizon/`)
+
+Hours-scale orchestration durability benchmark: 25-step tasks, five fault classes, strict evidence-anchored scoring (a success oracle pinned against fabrication by offline meta-tests), delivery-completeness and terminal-class axes, and a compiled-workflow flywheel (explore once → distill conditions → align vocabulary → replay statically) that reaches 1.00 strict success on 200 held-out tasks at 0–264 tokens per task vs 0.60 for free-order LLM orchestration at ~100x the token cost. Provider-agnostic: any OpenAI-compatible endpoint via `HORIZON_LLM_BASE` + `HORIZON_LLM_API_KEY` (default fusion-mlx :11434). Offline meta-tests (28 cases) run without an endpoint: `pytest bench/horizon -q`. See `bench/horizon/README.md`.
+
+---
+
 ## Architecture
 
 ```

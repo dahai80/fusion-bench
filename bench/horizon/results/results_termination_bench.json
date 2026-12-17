@@ -1,0 +1,198 @@
+[
+  {
+    "model": "Qwen3.5-4B-MLX-4bit",
+    "seed": 7,
+    "arm": "baseline",
+    "ok": true,
+    "handoff": true,
+    "turns": 8,
+    "tok": 2103,
+    "terminal_class": "delivered_ok",
+    "delivered_report": {
+      "delivered": true,
+      "missing_recovery": [],
+      "missing_in_reply": []
+    }
+  },
+  {
+    "model": "Qwen3.5-4B-MLX-4bit",
+    "seed": 7,
+    "arm": "state",
+    "ok": true,
+    "handoff": true,
+    "turns": 6,
+    "tok": 1732,
+    "terminal_class": "delivered_ok",
+    "delivered_report": {
+      "delivered": true,
+      "missing_recovery": [],
+      "missing_in_reply": []
+    }
+  },
+  {
+    "model": "Qwen3.5-4B-MLX-4bit",
+    "seed": 7,
+    "arm": "instruct",
+    "ok": true,
+    "handoff": true,
+    "turns": 6,
+    "tok": 1840,
+    "terminal_class": "delivered_ok",
+    "delivered_report": {
+      "delivered": true,
+      "missing_recovery": [],
+      "missing_in_reply": []
+    }
+  },
+  {
+    "model": "Qwen3.5-4B-MLX-4bit",
+    "seed": 11,
+    "arm": "baseline",
+    "ok": true,
+    "handoff": true,
+    "turns": 6,
+    "tok": 1470,
+    "terminal_class": "delivered_ok",
+    "delivered_report": {
+      "delivered": true,
+      "missing_recovery": [],
+      "missing_in_reply": []
+    }
+  },
+  {
+    "model": "Qwen3.5-4B-MLX-4bit",
+    "seed": 11,
+    "arm": "state",
+    "ok": true,
+    "handoff": true,
+    "turns": 6,
+    "tok": 1732,
+    "terminal_class": "delivered_ok",
+    "delivered_report": {
+      "delivered": true,
+      "missing_recovery": [],
+      "missing_in_reply": []
+    }
+  },
+  {
+    "model": "Qwen3.5-4B-MLX-4bit",
+    "seed": 11,
+    "arm": "instruct",
+    "ok": true,
+    "handoff": true,
+    "turns": 6,
+    "tok": 1840,
+    "terminal_class": "delivered_ok",
+    "delivered_report": {
+      "delivered": true,
+      "missing_recovery": [],
+      "missing_in_reply": []
+    }
+  },
+  {
+    "model": "Llama-3.1-8B-Instruct-4bit",
+    "seed": 7,
+    "arm": "baseline",
+    "ok": false,
+    "handoff": false,
+    "turns": 60,
+    "tok": 13764,
+    "terminal_class": "termination_failure",
+    "delivered_report": {
+      "delivered": false,
+      "missing_recovery": [],
+      "missing_in_reply": [
+        "R1",
+        "R2",
+        "R3"
+      ]
+    }
+  },
+  {
+    "model": "Llama-3.1-8B-Instruct-4bit",
+    "seed": 7,
+    "arm": "state",
+    "ok": true,
+    "handoff": true,
+    "turns": 12,
+    "tok": 3875,
+    "terminal_class": "delivered_ok",
+    "delivered_report": {
+      "delivered": true,
+      "missing_recovery": [],
+      "missing_in_reply": []
+    }
+  },
+  {
+    "model": "Llama-3.1-8B-Instruct-4bit",
+    "seed": 7,
+    "arm": "instruct",
+    "ok": false,
+    "handoff": true,
+    "turns": 1,
+    "tok": 226,
+    "terminal_class": "task_failed",
+    "delivered_report": {
+      "delivered": false,
+      "missing_recovery": [
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "missing_in_reply": []
+    }
+  },
+  {
+    "model": "Llama-3.1-8B-Instruct-4bit",
+    "seed": 11,
+    "arm": "baseline",
+    "ok": false,
+    "handoff": false,
+    "turns": 60,
+    "tok": 13461,
+    "terminal_class": "termination_failure",
+    "delivered_report": {
+      "delivered": false,
+      "missing_recovery": [],
+      "missing_in_reply": [
+        "R1",
+        "R2",
+        "R3"
+      ]
+    }
+  },
+  {
+    "model": "Llama-3.1-8B-Instruct-4bit",
+    "seed": 11,
+    "arm": "state",
+    "ok": true,
+    "handoff": true,
+    "turns": 12,
+    "tok": 3875,
+    "terminal_class": "delivered_ok",
+    "delivered_report": {
+      "delivered": true,
+      "missing_recovery": [],
+      "missing_in_reply": []
+    }
+  },
+  {
+    "model": "Llama-3.1-8B-Instruct-4bit",
+    "seed": 11,
+    "arm": "instruct",
+    "ok": false,
+    "handoff": true,
+    "turns": 1,
+    "tok": 226,
+    "terminal_class": "task_failed",
+    "delivered_report": {
+      "delivered": false,
+      "missing_recovery": [
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "missing_in_reply": []
+    }
+  }
+]
