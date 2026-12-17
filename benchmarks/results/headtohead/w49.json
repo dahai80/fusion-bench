@@ -1,0 +1,84 @@
+{
+  "week": 49,
+  "generated_at": "2026-12-15T12:06:53.587698+00:00",
+  "task_provenance": {
+    "source_dataset": "princeton-nlp/SWE-bench_Lite",
+    "manifest": "/Users/dahai/fusion/fusion-bench/bench/external/swebench-lite-50.json",
+    "manifest_sha256": "d6e26fd7343b7444179ff1cac95b43f64f33637533b709c0cf554fd6b3fa064c",
+    "subset_id": "swebench-lite-50"
+  },
+  "totals": {
+    "cc": {
+      "resolved": 0,
+      "total": 10,
+      "win_rate": 0.0
+    },
+    "fc-local-27b": {
+      "resolved": 0,
+      "total": 10,
+      "win_rate": 0.0
+    }
+  },
+  "per_task": [
+    {
+      "instance_id": "pylint-dev__pylint-5859",
+      "cc": false,
+      "fc-local-27b": false,
+      "winner": null
+    },
+    {
+      "instance_id": "pylint-dev__pylint-6506",
+      "cc": false,
+      "fc-local-27b": false,
+      "winner": null
+    },
+    {
+      "instance_id": "pylint-dev__pylint-7080",
+      "cc": false,
+      "fc-local-27b": false,
+      "winner": null
+    },
+    {
+      "instance_id": "pylint-dev__pylint-7993",
+      "cc": false,
+      "fc-local-27b": false,
+      "winner": null
+    },
+    {
+      "instance_id": "pytest-dev__pytest-11143",
+      "cc": false,
+      "fc-local-27b": false,
+      "winner": null
+    },
+    {
+      "instance_id": "pytest-dev__pytest-5103",
+      "cc": false,
+      "fc-local-27b": false,
+      "winner": null
+    },
+    {
+      "instance_id": "pytest-dev__pytest-7168",
+      "cc": false,
+      "fc-local-27b": false,
+      "winner": null
+    },
+    {
+      "instance_id": "pytest-dev__pytest-7432",
+      "cc": false,
+      "fc-local-27b": false,
+      "winner": null
+    },
+    {
+      "instance_id": "scikit-learn__scikit-learn-10508",
+      "cc": false,
+      "fc-local-27b": false,
+      "winner": null
+    },
+    {
+      "instance_id": "scikit-learn__scikit-learn-13142",
+      "cc": false,
+      "fc-local-27b": false,
+      "winner": null
+    }
+  ]
+}
