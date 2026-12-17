@@ -1,3 +1,18 @@
+---
+doc_id: fusion-bench/readme
+doc_type: readme
+title: { en: "fusion-horizon Suite" }
+entry: service
+product: fusion-bench
+class: platform
+audience: engineer
+status: draft
+version: 0.4.63
+updated: 2026-12-17
+owner: "@dahai"
+source_of_truth:
+  - bench/horizon
+---
 # fusion-horizon
 
 Hours-scale orchestration durability benchmark: 25-step tasks, five fault

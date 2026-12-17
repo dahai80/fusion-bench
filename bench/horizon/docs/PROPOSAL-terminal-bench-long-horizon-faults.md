@@ -1,3 +1,18 @@
+---
+doc_id: fusion-bench/guide/terminal-bench-faults-proposal
+doc_type: guide
+title: { en: "Terminal-Bench Long-Horizon Faults Proposal" }
+entry: developer
+product: fusion-bench
+class: platform
+audience: engineer
+status: draft
+version: 0.4.63
+updated: 2026-12-17
+owner: "@dahai"
+source_of_truth:
+  - bench/horizon
+---
 # Proposal: Fault-Injected Long-Horizon Tasks for Terminal-Bench / Harbor
 
 **To**: laude-institute/terminal-bench maintainers and community
