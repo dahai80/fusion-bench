@@ -1,0 +1,48 @@
+{
+  "model": "mlx-community/Qwen3-32B-4bit",
+  "pipeline": "file_input -> filter(json) -> file_output",
+  "explore_runs": 3,
+  "steps_from_jsonl": 3,
+  "plan_steps": 3,
+  "held_out": [
+    {
+      "held": 0,
+      "status": "WorkflowStatus.SUCCESS",
+      "verify_ok": true,
+      "detail": {
+        "ok": true,
+        "expected": [
+          "rec_0.json",
+          "rec_1.json",
+          "rec_2.json",
+          "rec_3.json",
+          "rec_4.json",
+          "rec_5.json"
+        ],
+        "got": [
+          "rec_0.json",
+          "rec_1.json",
+          "rec_2.json",
+          "rec_3.json",
+          "rec_4.json",
+          "rec_5.json"
+        ]
+      }
+    },
+    {
+      "held": 1,
+      "status": "WorkflowStatus.SUCCESS",
+      "verify_ok": true,
+      "detail": {
+        "ok": true,
+        "expected": [
+          "rec_0.json"
+        ],
+        "got": [
+          "rec_0.json"
+        ]
+      }
+    }
+  ],
+  "all_ok": true
+}

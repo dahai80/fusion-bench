@@ -1,0 +1,170 @@
+{
+  "model": "mlx-community/Qwen3-32B-4bit",
+  "arm": "dynamic",
+  "max_steps": 60,
+  "structure_seed": 8,
+  "held_out_tasks": 5,
+  "repeats": 5,
+  "success_per_rep": [
+    3,
+    3,
+    3,
+    3,
+    3
+  ],
+  "mean_success": 0.6,
+  "tok_min": 14553,
+  "tok_max": 31646,
+  "rows": [
+    {
+      "rep": 0,
+      "task": "fam_105",
+      "strict": true,
+      "tok": 14553
+    },
+    {
+      "rep": 0,
+      "task": "fam_106",
+      "strict": false,
+      "tok": 31646
+    },
+    {
+      "rep": 0,
+      "task": "fam_107",
+      "strict": true,
+      "tok": 14571
+    },
+    {
+      "rep": 0,
+      "task": "fam_108",
+      "strict": false,
+      "tok": 31484
+    },
+    {
+      "rep": 0,
+      "task": "fam_109",
+      "strict": true,
+      "tok": 16011
+    },
+    {
+      "rep": 1,
+      "task": "fam_105",
+      "strict": true,
+      "tok": 14553
+    },
+    {
+      "rep": 1,
+      "task": "fam_106",
+      "strict": false,
+      "tok": 31646
+    },
+    {
+      "rep": 1,
+      "task": "fam_107",
+      "strict": true,
+      "tok": 14571
+    },
+    {
+      "rep": 1,
+      "task": "fam_108",
+      "strict": false,
+      "tok": 31484
+    },
+    {
+      "rep": 1,
+      "task": "fam_109",
+      "strict": true,
+      "tok": 16011
+    },
+    {
+      "rep": 2,
+      "task": "fam_105",
+      "strict": true,
+      "tok": 14553
+    },
+    {
+      "rep": 2,
+      "task": "fam_106",
+      "strict": false,
+      "tok": 31646
+    },
+    {
+      "rep": 2,
+      "task": "fam_107",
+      "strict": true,
+      "tok": 14571
+    },
+    {
+      "rep": 2,
+      "task": "fam_108",
+      "strict": false,
+      "tok": 31484
+    },
+    {
+      "rep": 2,
+      "task": "fam_109",
+      "strict": true,
+      "tok": 16011
+    },
+    {
+      "rep": 3,
+      "task": "fam_105",
+      "strict": true,
+      "tok": 14553
+    },
+    {
+      "rep": 3,
+      "task": "fam_106",
+      "strict": false,
+      "tok": 31646
+    },
+    {
+      "rep": 3,
+      "task": "fam_107",
+      "strict": true,
+      "tok": 14571
+    },
+    {
+      "rep": 3,
+      "task": "fam_108",
+      "strict": false,
+      "tok": 31484
+    },
+    {
+      "rep": 3,
+      "task": "fam_109",
+      "strict": true,
+      "tok": 16011
+    },
+    {
+      "rep": 4,
+      "task": "fam_105",
+      "strict": true,
+      "tok": 14553
+    },
+    {
+      "rep": 4,
+      "task": "fam_106",
+      "strict": false,
+      "tok": 31646
+    },
+    {
+      "rep": 4,
+      "task": "fam_107",
+      "strict": true,
+      "tok": 14571
+    },
+    {
+      "rep": 4,
+      "task": "fam_108",
+      "strict": false,
+      "tok": 31484
+    },
+    {
+      "rep": 4,
+      "task": "fam_109",
+      "strict": true,
+      "tok": 16011
+    }
+  ]
+}

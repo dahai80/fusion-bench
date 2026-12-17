@@ -1,0 +1,1391 @@
+{
+  "model": "mlx-community/Qwen3-32B-4bit",
+  "structures": 20,
+  "fault_seeds_per_structure": 10,
+  "align_failures": 0,
+  "tasks": 200,
+  "strict_pass": 200,
+  "mean_strict": 1.0,
+  "cells": [
+    {
+      "structure_seed": 1,
+      "align_tokens": 1501,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 155.3,
+      "rows": [
+        {
+          "task": "fam_200",
+          "strict": true,
+          "unknown": 0,
+          "tok": 127
+        },
+        {
+          "task": "fam_201",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_202",
+          "strict": true,
+          "unknown": 0,
+          "tok": 260
+        },
+        {
+          "task": "fam_203",
+          "strict": true,
+          "unknown": 0,
+          "tok": 127
+        },
+        {
+          "task": "fam_204",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        },
+        {
+          "task": "fam_205",
+          "strict": true,
+          "unknown": 0,
+          "tok": 262
+        },
+        {
+          "task": "fam_206",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_207",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_208",
+          "strict": true,
+          "unknown": 0,
+          "tok": 256
+        },
+        {
+          "task": "fam_209",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        }
+      ]
+    },
+    {
+      "structure_seed": 2,
+      "align_tokens": 1505,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 155.7,
+      "rows": [
+        {
+          "task": "fam_200",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        },
+        {
+          "task": "fam_201",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_202",
+          "strict": true,
+          "unknown": 0,
+          "tok": 260
+        },
+        {
+          "task": "fam_203",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        },
+        {
+          "task": "fam_204",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_205",
+          "strict": true,
+          "unknown": 0,
+          "tok": 258
+        },
+        {
+          "task": "fam_206",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_207",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_208",
+          "strict": true,
+          "unknown": 0,
+          "tok": 259
+        },
+        {
+          "task": "fam_209",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        }
+      ]
+    },
+    {
+      "structure_seed": 3,
+      "align_tokens": 1505,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 142.7,
+      "rows": [
+        {
+          "task": "fam_200",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        },
+        {
+          "task": "fam_201",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_202",
+          "strict": true,
+          "unknown": 0,
+          "tok": 260
+        },
+        {
+          "task": "fam_203",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        },
+        {
+          "task": "fam_204",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_205",
+          "strict": true,
+          "unknown": 0,
+          "tok": 258
+        },
+        {
+          "task": "fam_206",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_207",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_208",
+          "strict": true,
+          "unknown": 0,
+          "tok": 260
+        },
+        {
+          "task": "fam_209",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        }
+      ]
+    },
+    {
+      "structure_seed": 4,
+      "align_tokens": 1502,
+      "strict_ok": 1.0,
+      "avg_unknown": 1.0,
+      "avg_exec_tok": 143.5,
+      "rows": [
+        {
+          "task": "fam_200",
+          "strict": true,
+          "unknown": 1,
+          "tok": 129
+        },
+        {
+          "task": "fam_201",
+          "strict": true,
+          "unknown": 1,
+          "tok": 131
+        },
+        {
+          "task": "fam_202",
+          "strict": true,
+          "unknown": 1,
+          "tok": 263
+        },
+        {
+          "task": "fam_203",
+          "strict": true,
+          "unknown": 1,
+          "tok": 129
+        },
+        {
+          "task": "fam_204",
+          "strict": true,
+          "unknown": 1,
+          "tok": 131
+        },
+        {
+          "task": "fam_205",
+          "strict": true,
+          "unknown": 1,
+          "tok": 261
+        },
+        {
+          "task": "fam_206",
+          "strict": true,
+          "unknown": 1,
+          "tok": 0
+        },
+        {
+          "task": "fam_207",
+          "strict": true,
+          "unknown": 1,
+          "tok": 0
+        },
+        {
+          "task": "fam_208",
+          "strict": true,
+          "unknown": 1,
+          "tok": 260
+        },
+        {
+          "task": "fam_209",
+          "strict": true,
+          "unknown": 1,
+          "tok": 131
+        }
+      ]
+    },
+    {
+      "structure_seed": 5,
+      "align_tokens": 1528,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 143.6,
+      "rows": [
+        {
+          "task": "fam_200",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        },
+        {
+          "task": "fam_201",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_202",
+          "strict": true,
+          "unknown": 0,
+          "tok": 263
+        },
+        {
+          "task": "fam_203",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        },
+        {
+          "task": "fam_204",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_205",
+          "strict": true,
+          "unknown": 0,
+          "tok": 260
+        },
+        {
+          "task": "fam_206",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_207",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_208",
+          "strict": true,
+          "unknown": 0,
+          "tok": 262
+        },
+        {
+          "task": "fam_209",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        }
+      ]
+    },
+    {
+      "structure_seed": 6,
+      "align_tokens": 1520,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 156.5,
+      "rows": [
+        {
+          "task": "fam_200",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        },
+        {
+          "task": "fam_201",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_202",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_203",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        },
+        {
+          "task": "fam_204",
+          "strict": true,
+          "unknown": 0,
+          "tok": 132
+        },
+        {
+          "task": "fam_205",
+          "strict": true,
+          "unknown": 0,
+          "tok": 128
+        },
+        {
+          "task": "fam_206",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_207",
+          "strict": true,
+          "unknown": 0,
+          "tok": 263
+        },
+        {
+          "task": "fam_208",
+          "strict": true,
+          "unknown": 0,
+          "tok": 263
+        },
+        {
+          "task": "fam_209",
+          "strict": true,
+          "unknown": 0,
+          "tok": 261
+        }
+      ]
+    },
+    {
+      "structure_seed": 7,
+      "align_tokens": 1509,
+      "strict_ok": 1.0,
+      "avg_unknown": 4.0,
+      "avg_exec_tok": 130.5,
+      "rows": [
+        {
+          "task": "fam_200",
+          "strict": true,
+          "unknown": 4,
+          "tok": 131
+        },
+        {
+          "task": "fam_201",
+          "strict": true,
+          "unknown": 4,
+          "tok": 132
+        },
+        {
+          "task": "fam_202",
+          "strict": true,
+          "unknown": 4,
+          "tok": 130
+        },
+        {
+          "task": "fam_203",
+          "strict": true,
+          "unknown": 4,
+          "tok": 131
+        },
+        {
+          "task": "fam_204",
+          "strict": true,
+          "unknown": 4,
+          "tok": 130
+        },
+        {
+          "task": "fam_205",
+          "strict": true,
+          "unknown": 4,
+          "tok": 128
+        },
+        {
+          "task": "fam_206",
+          "strict": true,
+          "unknown": 4,
+          "tok": 0
+        },
+        {
+          "task": "fam_207",
+          "strict": true,
+          "unknown": 4,
+          "tok": 132
+        },
+        {
+          "task": "fam_208",
+          "strict": true,
+          "unknown": 4,
+          "tok": 259
+        },
+        {
+          "task": "fam_209",
+          "strict": true,
+          "unknown": 4,
+          "tok": 132
+        }
+      ]
+    },
+    {
+      "structure_seed": 8,
+      "align_tokens": 1499,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 116.7,
+      "rows": [
+        {
+          "task": "fam_200",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        },
+        {
+          "task": "fam_201",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_202",
+          "strict": true,
+          "unknown": 0,
+          "tok": 128
+        },
+        {
+          "task": "fam_203",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        },
+        {
+          "task": "fam_204",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_205",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_206",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_207",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_208",
+          "strict": true,
+          "unknown": 0,
+          "tok": 258
+        },
+        {
+          "task": "fam_209",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        }
+      ]
+    },
+    {
+      "structure_seed": 9,
+      "align_tokens": 1515,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 143.0,
+      "rows": [
+        {
+          "task": "fam_200",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        },
+        {
+          "task": "fam_201",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_202",
+          "strict": true,
+          "unknown": 0,
+          "tok": 261
+        },
+        {
+          "task": "fam_203",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        },
+        {
+          "task": "fam_204",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_205",
+          "strict": true,
+          "unknown": 0,
+          "tok": 260
+        },
+        {
+          "task": "fam_206",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_207",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_208",
+          "strict": true,
+          "unknown": 0,
+          "tok": 259
+        },
+        {
+          "task": "fam_209",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        }
+      ]
+    },
+    {
+      "structure_seed": 10,
+      "align_tokens": 1516,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 143.2,
+      "rows": [
+        {
+          "task": "fam_200",
+          "strict": true,
+          "unknown": 0,
+          "tok": 257
+        },
+        {
+          "task": "fam_201",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_202",
+          "strict": true,
+          "unknown": 0,
+          "tok": 264
+        },
+        {
+          "task": "fam_203",
+          "strict": true,
+          "unknown": 0,
+          "tok": 127
+        },
+        {
+          "task": "fam_204",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        },
+        {
+          "task": "fam_205",
+          "strict": true,
+          "unknown": 0,
+          "tok": 264
+        },
+        {
+          "task": "fam_206",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_207",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_208",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_209",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        }
+      ]
+    },
+    {
+      "structure_seed": 11,
+      "align_tokens": 1489,
+      "strict_ok": 1.0,
+      "avg_unknown": 1.0,
+      "avg_exec_tok": 220.0,
+      "rows": [
+        {
+          "task": "fam_200",
+          "strict": true,
+          "unknown": 1,
+          "tok": 257
+        },
+        {
+          "task": "fam_201",
+          "strict": true,
+          "unknown": 1,
+          "tok": 260
+        },
+        {
+          "task": "fam_202",
+          "strict": true,
+          "unknown": 1,
+          "tok": 263
+        },
+        {
+          "task": "fam_203",
+          "strict": true,
+          "unknown": 1,
+          "tok": 256
+        },
+        {
+          "task": "fam_204",
+          "strict": true,
+          "unknown": 1,
+          "tok": 129
+        },
+        {
+          "task": "fam_205",
+          "strict": true,
+          "unknown": 1,
+          "tok": 130
+        },
+        {
+          "task": "fam_206",
+          "strict": true,
+          "unknown": 1,
+          "tok": 257
+        },
+        {
+          "task": "fam_207",
+          "strict": true,
+          "unknown": 1,
+          "tok": 257
+        },
+        {
+          "task": "fam_208",
+          "strict": true,
+          "unknown": 1,
+          "tok": 129
+        },
+        {
+          "task": "fam_209",
+          "strict": true,
+          "unknown": 1,
+          "tok": 262
+        }
+      ]
+    },
+    {
+      "structure_seed": 12,
+      "align_tokens": 1510,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 78.2,
+      "rows": [
+        {
+          "task": "fam_200",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_201",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_202",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_203",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_204",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_205",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_206",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_207",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_208",
+          "strict": true,
+          "unknown": 0,
+          "tok": 259
+        },
+        {
+          "task": "fam_209",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        }
+      ]
+    },
+    {
+      "structure_seed": 13,
+      "align_tokens": 1500,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 155.6,
+      "rows": [
+        {
+          "task": "fam_200",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        },
+        {
+          "task": "fam_201",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_202",
+          "strict": true,
+          "unknown": 0,
+          "tok": 261
+        },
+        {
+          "task": "fam_203",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        },
+        {
+          "task": "fam_204",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_205",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_206",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_207",
+          "strict": true,
+          "unknown": 0,
+          "tok": 127
+        },
+        {
+          "task": "fam_208",
+          "strict": true,
+          "unknown": 0,
+          "tok": 260
+        },
+        {
+          "task": "fam_209",
+          "strict": true,
+          "unknown": 0,
+          "tok": 258
+        }
+      ]
+    },
+    {
+      "structure_seed": 14,
+      "align_tokens": 1501,
+      "strict_ok": 1.0,
+      "avg_unknown": 2.0,
+      "avg_exec_tok": 64.3,
+      "rows": [
+        {
+          "task": "fam_200",
+          "strict": true,
+          "unknown": 2,
+          "tok": 0
+        },
+        {
+          "task": "fam_201",
+          "strict": true,
+          "unknown": 2,
+          "tok": 0
+        },
+        {
+          "task": "fam_202",
+          "strict": true,
+          "unknown": 2,
+          "tok": 257
+        },
+        {
+          "task": "fam_203",
+          "strict": true,
+          "unknown": 2,
+          "tok": 0
+        },
+        {
+          "task": "fam_204",
+          "strict": true,
+          "unknown": 2,
+          "tok": 0
+        },
+        {
+          "task": "fam_205",
+          "strict": true,
+          "unknown": 2,
+          "tok": 256
+        },
+        {
+          "task": "fam_206",
+          "strict": true,
+          "unknown": 2,
+          "tok": 0
+        },
+        {
+          "task": "fam_207",
+          "strict": true,
+          "unknown": 2,
+          "tok": 130
+        },
+        {
+          "task": "fam_208",
+          "strict": true,
+          "unknown": 2,
+          "tok": 0
+        },
+        {
+          "task": "fam_209",
+          "strict": true,
+          "unknown": 2,
+          "tok": 0
+        }
+      ]
+    },
+    {
+      "structure_seed": 15,
+      "align_tokens": 1519,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 142.4,
+      "rows": [
+        {
+          "task": "fam_200",
+          "strict": true,
+          "unknown": 0,
+          "tok": 127
+        },
+        {
+          "task": "fam_201",
+          "strict": true,
+          "unknown": 0,
+          "tok": 132
+        },
+        {
+          "task": "fam_202",
+          "strict": true,
+          "unknown": 0,
+          "tok": 258
+        },
+        {
+          "task": "fam_203",
+          "strict": true,
+          "unknown": 0,
+          "tok": 127
+        },
+        {
+          "task": "fam_204",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_205",
+          "strict": true,
+          "unknown": 0,
+          "tok": 260
+        },
+        {
+          "task": "fam_206",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_207",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_208",
+          "strict": true,
+          "unknown": 0,
+          "tok": 258
+        },
+        {
+          "task": "fam_209",
+          "strict": true,
+          "unknown": 0,
+          "tok": 132
+        }
+      ]
+    },
+    {
+      "structure_seed": 16,
+      "align_tokens": 1500,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 142.9,
+      "rows": [
+        {
+          "task": "fam_200",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        },
+        {
+          "task": "fam_201",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_202",
+          "strict": true,
+          "unknown": 0,
+          "tok": 261
+        },
+        {
+          "task": "fam_203",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        },
+        {
+          "task": "fam_204",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_205",
+          "strict": true,
+          "unknown": 0,
+          "tok": 260
+        },
+        {
+          "task": "fam_206",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_207",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_208",
+          "strict": true,
+          "unknown": 0,
+          "tok": 258
+        },
+        {
+          "task": "fam_209",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        }
+      ]
+    },
+    {
+      "structure_seed": 17,
+      "align_tokens": 1496,
+      "strict_ok": 1.0,
+      "avg_unknown": 2.0,
+      "avg_exec_tok": 129.9,
+      "rows": [
+        {
+          "task": "fam_200",
+          "strict": true,
+          "unknown": 2,
+          "tok": 131
+        },
+        {
+          "task": "fam_201",
+          "strict": true,
+          "unknown": 2,
+          "tok": 131
+        },
+        {
+          "task": "fam_202",
+          "strict": true,
+          "unknown": 2,
+          "tok": 260
+        },
+        {
+          "task": "fam_203",
+          "strict": true,
+          "unknown": 2,
+          "tok": 131
+        },
+        {
+          "task": "fam_204",
+          "strict": true,
+          "unknown": 2,
+          "tok": 129
+        },
+        {
+          "task": "fam_205",
+          "strict": true,
+          "unknown": 2,
+          "tok": 259
+        },
+        {
+          "task": "fam_206",
+          "strict": true,
+          "unknown": 2,
+          "tok": 0
+        },
+        {
+          "task": "fam_207",
+          "strict": true,
+          "unknown": 2,
+          "tok": 0
+        },
+        {
+          "task": "fam_208",
+          "strict": true,
+          "unknown": 2,
+          "tok": 127
+        },
+        {
+          "task": "fam_209",
+          "strict": true,
+          "unknown": 2,
+          "tok": 131
+        }
+      ]
+    },
+    {
+      "structure_seed": 18,
+      "align_tokens": 1511,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 142.7,
+      "rows": [
+        {
+          "task": "fam_200",
+          "strict": true,
+          "unknown": 0,
+          "tok": 127
+        },
+        {
+          "task": "fam_201",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_202",
+          "strict": true,
+          "unknown": 0,
+          "tok": 264
+        },
+        {
+          "task": "fam_203",
+          "strict": true,
+          "unknown": 0,
+          "tok": 127
+        },
+        {
+          "task": "fam_204",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        },
+        {
+          "task": "fam_205",
+          "strict": true,
+          "unknown": 0,
+          "tok": 263
+        },
+        {
+          "task": "fam_206",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_207",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_208",
+          "strict": true,
+          "unknown": 0,
+          "tok": 257
+        },
+        {
+          "task": "fam_209",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        }
+      ]
+    },
+    {
+      "structure_seed": 19,
+      "align_tokens": 1508,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 130.0,
+      "rows": [
+        {
+          "task": "fam_200",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        },
+        {
+          "task": "fam_201",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_202",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_203",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        },
+        {
+          "task": "fam_204",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_205",
+          "strict": true,
+          "unknown": 0,
+          "tok": 260
+        },
+        {
+          "task": "fam_206",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_207",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_208",
+          "strict": true,
+          "unknown": 0,
+          "tok": 259
+        },
+        {
+          "task": "fam_209",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        }
+      ]
+    },
+    {
+      "structure_seed": 20,
+      "align_tokens": 1490,
+      "strict_ok": 1.0,
+      "avg_unknown": 1.0,
+      "avg_exec_tok": 156.1,
+      "rows": [
+        {
+          "task": "fam_200",
+          "strict": true,
+          "unknown": 1,
+          "tok": 129
+        },
+        {
+          "task": "fam_201",
+          "strict": true,
+          "unknown": 1,
+          "tok": 130
+        },
+        {
+          "task": "fam_202",
+          "strict": true,
+          "unknown": 1,
+          "tok": 263
+        },
+        {
+          "task": "fam_203",
+          "strict": true,
+          "unknown": 1,
+          "tok": 129
+        },
+        {
+          "task": "fam_204",
+          "strict": true,
+          "unknown": 1,
+          "tok": 130
+        },
+        {
+          "task": "fam_205",
+          "strict": true,
+          "unknown": 1,
+          "tok": 262
+        },
+        {
+          "task": "fam_206",
+          "strict": true,
+          "unknown": 1,
+          "tok": 0
+        },
+        {
+          "task": "fam_207",
+          "strict": true,
+          "unknown": 1,
+          "tok": 129
+        },
+        {
+          "task": "fam_208",
+          "strict": true,
+          "unknown": 1,
+          "tok": 259
+        },
+        {
+          "task": "fam_209",
+          "strict": true,
+          "unknown": 1,
+          "tok": 130
+        }
+      ]
+    }
+  ]
+}

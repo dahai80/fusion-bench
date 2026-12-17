@@ -1,0 +1,100 @@
+{
+  "model": "mlx-community/Qwen3-32B-4bit",
+  "arm": "compiled+align(real cowork vocabulary)",
+  "align_tokens": 2640,
+  "vocabulary": {
+    "fetch_source_0": "fetch_url",
+    "fetch_source_9": "http_request",
+    "fetch_source_18": "cdp_navigate",
+    "parse_payload_1": "python_repl",
+    "parse_payload_10": "lsp",
+    "parse_payload_19": "ocr",
+    "validate_schema_2": "decision_gate",
+    "validate_schema_11": "demo_contract",
+    "validate_schema_20": "approval_gate",
+    "extract_fields_3": "normalize_lead",
+    "extract_fields_12": "ai_classify",
+    "extract_fields_21": "file_find",
+    "normalize_units_4": "file_batch_rename",
+    "normalize_units_13": "ai_generate_name",
+    "normalize_units_22": "desktop_clean",
+    "dedupe_records_5": "download_organizer",
+    "dedupe_records_14": "disk_cleaner",
+    "dedupe_records_23": "file_delete",
+    "enrich_reference_6": "web_search",
+    "enrich_reference_15": "memory_retrieve",
+    "compute_metric_7": "match",
+    "compute_metric_16": "cdp_performance_trace",
+    "score_confidence_8": "verify_objective",
+    "score_confidence_17": "historical_match"
+  },
+  "structures": 1,
+  "fault_seeds": "210-219",
+  "tasks": 10,
+  "strict_ok": 10,
+  "mean_strict": 1.0,
+  "avg_unknown": 0.0,
+  "avg_exec_tok": 159.2,
+  "rows": [
+    {
+      "task": "fam_210",
+      "strict": true,
+      "unknown": 0,
+      "tok": 245
+    },
+    {
+      "task": "fam_211",
+      "strict": true,
+      "unknown": 0,
+      "tok": 126
+    },
+    {
+      "task": "fam_212",
+      "strict": true,
+      "unknown": 0,
+      "tok": 247
+    },
+    {
+      "task": "fam_213",
+      "strict": true,
+      "unknown": 0,
+      "tok": 123
+    },
+    {
+      "task": "fam_214",
+      "strict": true,
+      "unknown": 0,
+      "tok": 0
+    },
+    {
+      "task": "fam_215",
+      "strict": true,
+      "unknown": 0,
+      "tok": 121
+    },
+    {
+      "task": "fam_216",
+      "strict": true,
+      "unknown": 0,
+      "tok": 119
+    },
+    {
+      "task": "fam_217",
+      "strict": true,
+      "unknown": 0,
+      "tok": 119
+    },
+    {
+      "task": "fam_218",
+      "strict": true,
+      "unknown": 0,
+      "tok": 245
+    },
+    {
+      "task": "fam_219",
+      "strict": true,
+      "unknown": 0,
+      "tok": 247
+    }
+  ]
+}

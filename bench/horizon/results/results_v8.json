@@ -1,0 +1,788 @@
+{
+  "model": "mlx-community/Qwen3-32B-4bit",
+  "structures": 20,
+  "align_failures": 0,
+  "mean_strict": 1.0,
+  "cells": [
+    {
+      "structure_seed": 1,
+      "align_tokens": 1501,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 156.0,
+      "rows": [
+        {
+          "task": "fam_105",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_106",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_107",
+          "strict": true,
+          "unknown": 0,
+          "tok": 262
+        },
+        {
+          "task": "fam_108",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        },
+        {
+          "task": "fam_109",
+          "strict": true,
+          "unknown": 0,
+          "tok": 258
+        }
+      ]
+    },
+    {
+      "structure_seed": 2,
+      "align_tokens": 1505,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 156.0,
+      "rows": [
+        {
+          "task": "fam_105",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_106",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_107",
+          "strict": true,
+          "unknown": 0,
+          "tok": 260
+        },
+        {
+          "task": "fam_108",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_109",
+          "strict": true,
+          "unknown": 0,
+          "tok": 259
+        }
+      ]
+    },
+    {
+      "structure_seed": 3,
+      "align_tokens": 1505,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 155.8,
+      "rows": [
+        {
+          "task": "fam_105",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_106",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_107",
+          "strict": true,
+          "unknown": 0,
+          "tok": 258
+        },
+        {
+          "task": "fam_108",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_109",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        }
+      ]
+    },
+    {
+      "structure_seed": 4,
+      "align_tokens": 1502,
+      "strict_ok": 1.0,
+      "avg_unknown": 1.0,
+      "avg_exec_tok": 156.6,
+      "rows": [
+        {
+          "task": "fam_105",
+          "strict": true,
+          "unknown": 1,
+          "tok": 131
+        },
+        {
+          "task": "fam_106",
+          "strict": true,
+          "unknown": 1,
+          "tok": 131
+        },
+        {
+          "task": "fam_107",
+          "strict": true,
+          "unknown": 1,
+          "tok": 261
+        },
+        {
+          "task": "fam_108",
+          "strict": true,
+          "unknown": 1,
+          "tok": 131
+        },
+        {
+          "task": "fam_109",
+          "strict": true,
+          "unknown": 1,
+          "tok": 129
+        }
+      ]
+    },
+    {
+      "structure_seed": 5,
+      "align_tokens": 1528,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 157.2,
+      "rows": [
+        {
+          "task": "fam_105",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_106",
+          "strict": true,
+          "unknown": 0,
+          "tok": 132
+        },
+        {
+          "task": "fam_107",
+          "strict": true,
+          "unknown": 0,
+          "tok": 261
+        },
+        {
+          "task": "fam_108",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_109",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        }
+      ]
+    },
+    {
+      "structure_seed": 6,
+      "align_tokens": 1519,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 156.6,
+      "rows": [
+        {
+          "task": "fam_105",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_106",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_107",
+          "strict": true,
+          "unknown": 0,
+          "tok": 258
+        },
+        {
+          "task": "fam_108",
+          "strict": true,
+          "unknown": 0,
+          "tok": 132
+        },
+        {
+          "task": "fam_109",
+          "strict": true,
+          "unknown": 0,
+          "tok": 263
+        }
+      ]
+    },
+    {
+      "structure_seed": 7,
+      "align_tokens": 1509,
+      "strict_ok": 1.0,
+      "avg_unknown": 4.0,
+      "avg_exec_tok": 157.4,
+      "rows": [
+        {
+          "task": "fam_105",
+          "strict": true,
+          "unknown": 4,
+          "tok": 132
+        },
+        {
+          "task": "fam_106",
+          "strict": true,
+          "unknown": 4,
+          "tok": 0
+        },
+        {
+          "task": "fam_107",
+          "strict": true,
+          "unknown": 4,
+          "tok": 262
+        },
+        {
+          "task": "fam_108",
+          "strict": true,
+          "unknown": 4,
+          "tok": 130
+        },
+        {
+          "task": "fam_109",
+          "strict": true,
+          "unknown": 4,
+          "tok": 263
+        }
+      ]
+    },
+    {
+      "structure_seed": 8,
+      "align_tokens": 1498,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 130.0,
+      "rows": [
+        {
+          "task": "fam_105",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_106",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_107",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_108",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_109",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        }
+      ]
+    },
+    {
+      "structure_seed": 9,
+      "align_tokens": 1514,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 155.4,
+      "rows": [
+        {
+          "task": "fam_105",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_106",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_107",
+          "strict": true,
+          "unknown": 0,
+          "tok": 259
+        },
+        {
+          "task": "fam_108",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        },
+        {
+          "task": "fam_109",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        }
+      ]
+    },
+    {
+      "structure_seed": 10,
+      "align_tokens": 1499,
+      "strict_ok": 1.0,
+      "avg_unknown": 1.0,
+      "avg_exec_tok": 130.4,
+      "rows": [
+        {
+          "task": "fam_105",
+          "strict": true,
+          "unknown": 1,
+          "tok": 0
+        },
+        {
+          "task": "fam_106",
+          "strict": true,
+          "unknown": 1,
+          "tok": 131
+        },
+        {
+          "task": "fam_107",
+          "strict": true,
+          "unknown": 1,
+          "tok": 132
+        },
+        {
+          "task": "fam_108",
+          "strict": true,
+          "unknown": 1,
+          "tok": 259
+        },
+        {
+          "task": "fam_109",
+          "strict": true,
+          "unknown": 1,
+          "tok": 130
+        }
+      ]
+    },
+    {
+      "structure_seed": 11,
+      "align_tokens": 1489,
+      "strict_ok": 1.0,
+      "avg_unknown": 1.0,
+      "avg_exec_tok": 208.4,
+      "rows": [
+        {
+          "task": "fam_105",
+          "strict": true,
+          "unknown": 1,
+          "tok": 262
+        },
+        {
+          "task": "fam_106",
+          "strict": true,
+          "unknown": 1,
+          "tok": 132
+        },
+        {
+          "task": "fam_107",
+          "strict": true,
+          "unknown": 1,
+          "tok": 265
+        },
+        {
+          "task": "fam_108",
+          "strict": true,
+          "unknown": 1,
+          "tok": 129
+        },
+        {
+          "task": "fam_109",
+          "strict": true,
+          "unknown": 1,
+          "tok": 254
+        }
+      ]
+    },
+    {
+      "structure_seed": 12,
+      "align_tokens": 1510,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 78.4,
+      "rows": [
+        {
+          "task": "fam_105",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_106",
+          "strict": true,
+          "unknown": 0,
+          "tok": 132
+        },
+        {
+          "task": "fam_107",
+          "strict": true,
+          "unknown": 0,
+          "tok": 0
+        },
+        {
+          "task": "fam_108",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_109",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        }
+      ]
+    },
+    {
+      "structure_seed": 13,
+      "align_tokens": 1500,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 156.6,
+      "rows": [
+        {
+          "task": "fam_105",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_106",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_107",
+          "strict": true,
+          "unknown": 0,
+          "tok": 261
+        },
+        {
+          "task": "fam_108",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_109",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        }
+      ]
+    },
+    {
+      "structure_seed": 14,
+      "align_tokens": 1501,
+      "strict_ok": 1.0,
+      "avg_unknown": 2.0,
+      "avg_exec_tok": 77.6,
+      "rows": [
+        {
+          "task": "fam_105",
+          "strict": true,
+          "unknown": 2,
+          "tok": 0
+        },
+        {
+          "task": "fam_106",
+          "strict": true,
+          "unknown": 2,
+          "tok": 130
+        },
+        {
+          "task": "fam_107",
+          "strict": true,
+          "unknown": 2,
+          "tok": 129
+        },
+        {
+          "task": "fam_108",
+          "strict": true,
+          "unknown": 2,
+          "tok": 0
+        },
+        {
+          "task": "fam_109",
+          "strict": true,
+          "unknown": 2,
+          "tok": 129
+        }
+      ]
+    },
+    {
+      "structure_seed": 15,
+      "align_tokens": 1519,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 156.8,
+      "rows": [
+        {
+          "task": "fam_105",
+          "strict": true,
+          "unknown": 0,
+          "tok": 132
+        },
+        {
+          "task": "fam_106",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_107",
+          "strict": true,
+          "unknown": 0,
+          "tok": 262
+        },
+        {
+          "task": "fam_108",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_109",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        }
+      ]
+    },
+    {
+      "structure_seed": 16,
+      "align_tokens": 1500,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 156.2,
+      "rows": [
+        {
+          "task": "fam_105",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_106",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_107",
+          "strict": true,
+          "unknown": 0,
+          "tok": 261
+        },
+        {
+          "task": "fam_108",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_109",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        }
+      ]
+    },
+    {
+      "structure_seed": 17,
+      "align_tokens": 1496,
+      "strict_ok": 1.0,
+      "avg_unknown": 2.0,
+      "avg_exec_tok": 130.4,
+      "rows": [
+        {
+          "task": "fam_105",
+          "strict": true,
+          "unknown": 2,
+          "tok": 131
+        },
+        {
+          "task": "fam_106",
+          "strict": true,
+          "unknown": 2,
+          "tok": 132
+        },
+        {
+          "task": "fam_107",
+          "strict": true,
+          "unknown": 2,
+          "tok": 260
+        },
+        {
+          "task": "fam_108",
+          "strict": true,
+          "unknown": 2,
+          "tok": 129
+        },
+        {
+          "task": "fam_109",
+          "strict": true,
+          "unknown": 2,
+          "tok": 0
+        }
+      ]
+    },
+    {
+      "structure_seed": 18,
+      "align_tokens": 1511,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 156.0,
+      "rows": [
+        {
+          "task": "fam_105",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_106",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_107",
+          "strict": true,
+          "unknown": 0,
+          "tok": 260
+        },
+        {
+          "task": "fam_108",
+          "strict": true,
+          "unknown": 0,
+          "tok": 129
+        },
+        {
+          "task": "fam_109",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        }
+      ]
+    },
+    {
+      "structure_seed": 19,
+      "align_tokens": 1508,
+      "strict_ok": 1.0,
+      "avg_unknown": 0.0,
+      "avg_exec_tok": 182.8,
+      "rows": [
+        {
+          "task": "fam_105",
+          "strict": true,
+          "unknown": 0,
+          "tok": 131
+        },
+        {
+          "task": "fam_106",
+          "strict": true,
+          "unknown": 0,
+          "tok": 262
+        },
+        {
+          "task": "fam_107",
+          "strict": true,
+          "unknown": 0,
+          "tok": 261
+        },
+        {
+          "task": "fam_108",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        },
+        {
+          "task": "fam_109",
+          "strict": true,
+          "unknown": 0,
+          "tok": 130
+        }
+      ]
+    },
+    {
+      "structure_seed": 20,
+      "align_tokens": 1490,
+      "strict_ok": 1.0,
+      "avg_unknown": 1.0,
+      "avg_exec_tok": 155.2,
+      "rows": [
+        {
+          "task": "fam_105",
+          "strict": true,
+          "unknown": 1,
+          "tok": 130
+        },
+        {
+          "task": "fam_106",
+          "strict": true,
+          "unknown": 1,
+          "tok": 0
+        },
+        {
+          "task": "fam_107",
+          "strict": true,
+          "unknown": 1,
+          "tok": 259
+        },
+        {
+          "task": "fam_108",
+          "strict": true,
+          "unknown": 1,
+          "tok": 130
+        },
+        {
+          "task": "fam_109",
+          "strict": true,
+          "unknown": 1,
+          "tok": 257
+        }
+      ]
+    }
+  ]
+}

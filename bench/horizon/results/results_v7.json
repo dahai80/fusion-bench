@@ -1,0 +1,111 @@
+{
+  "model": "mlx-community/Qwen3-32B-4bit",
+  "align_direct_tokens": 1469,
+  "align_scrambled_tokens": 1493,
+  "direct": {
+    "arm": "direct",
+    "lenient_ok": 1.0,
+    "strict_ok": 1.0,
+    "avg_unknown": 0.0,
+    "rows": [
+      {
+        "task": "fam_105",
+        "ok": true,
+        "strict": true,
+        "unknown": 0,
+        "tok": 130,
+        "llm_calls": 1,
+        "degraded": false
+      },
+      {
+        "task": "fam_106",
+        "ok": true,
+        "strict": true,
+        "unknown": 0,
+        "tok": 131,
+        "llm_calls": 1,
+        "degraded": false
+      },
+      {
+        "task": "fam_107",
+        "ok": true,
+        "strict": true,
+        "unknown": 0,
+        "tok": 260,
+        "llm_calls": 2,
+        "degraded": false
+      },
+      {
+        "task": "fam_108",
+        "ok": true,
+        "strict": true,
+        "unknown": 0,
+        "tok": 128,
+        "llm_calls": 1,
+        "degraded": false
+      },
+      {
+        "task": "fam_109",
+        "ok": true,
+        "strict": true,
+        "unknown": 0,
+        "tok": 128,
+        "llm_calls": 1,
+        "degraded": false
+      }
+    ]
+  },
+  "scrambled": {
+    "arm": "scrambled",
+    "lenient_ok": 1.0,
+    "strict_ok": 1.0,
+    "avg_unknown": 2.0,
+    "rows": [
+      {
+        "task": "fam_105",
+        "ok": true,
+        "strict": true,
+        "unknown": 2,
+        "tok": 258,
+        "llm_calls": 2,
+        "degraded": false
+      },
+      {
+        "task": "fam_106",
+        "ok": true,
+        "strict": true,
+        "unknown": 2,
+        "tok": 130,
+        "llm_calls": 1,
+        "degraded": false
+      },
+      {
+        "task": "fam_107",
+        "ok": true,
+        "strict": true,
+        "unknown": 2,
+        "tok": 130,
+        "llm_calls": 1,
+        "degraded": false
+      },
+      {
+        "task": "fam_108",
+        "ok": true,
+        "strict": true,
+        "unknown": 2,
+        "tok": 129,
+        "llm_calls": 1,
+        "degraded": false
+      },
+      {
+        "task": "fam_109",
+        "ok": true,
+        "strict": true,
+        "unknown": 2,
+        "tok": 257,
+        "llm_calls": 2,
+        "degraded": false
+      }
+    ]
+  }
+}
