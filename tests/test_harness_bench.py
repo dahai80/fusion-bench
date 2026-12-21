@@ -200,6 +200,112 @@ def test_fusion_harness_missing_module_reports_error(tmp_path, monkeypatch):
     assert "fusion_harness not installed" in result.error
 
 
+def test_fusion_harness_one_funnel_set_per_run(tmp_path, monkeypatch):
+    # HARN-002: one lifecycle bus, one LLM funnel, one tool funnel per run —
+    # not a fresh funnel per LLM call / per command. Funnel state (loop
+    # detector, execution counts, untrusted_seen) only means something when
+    # it spans the whole run.
+    import asyncio
+
+    import fusion_harness.funnels as fh_funnels
+
+    if not FH_AVAILABLE:
+        pytest.skip("fusion_harness not installed")
+
+    counts = {"llm": 0, "tool": 0}
+    real_llm, real_tool = fh_funnels.LLMFunnel, fh_funnels.ToolFunnel
+
+    class CountingLLM(real_llm):
+        def __init__(self, *a, **k):
+            counts["llm"] += 1
+            super().__init__(*a, **k)
+
+    class CountingTool(real_tool):
+        def __init__(self, *a, **k):
+            counts["tool"] += 1
+            super().__init__(*a, **k)
+
+    monkeypatch.setattr(fh_funnels, "LLMFunnel", CountingLLM)
+    monkeypatch.setattr(fh_funnels, "ToolFunnel", CountingTool)
+    client = FakeModelClient(["```bash\necho 'harness bench' > notes.md\n```", "DONE"])
+    task = tasks_by_ids(["create-notes"])[0]
+    result = asyncio.run(FusionHarnessRunner(client).run(task, tmp_path / "ws"))
+    assert result.passed, result.verify_detail
+    assert counts["llm"] == 1, f"expected 1 LLMFunnel per run, got {counts['llm']}"
+    assert counts["tool"] == 1, f"expected 1 ToolFunnel per run, got {counts['tool']}"
+
+
+def test_fusion_harness_tool_execution_routes_through_run_tool(tmp_path, monkeypatch):
+    # HARN-002: execution goes through ToolFunnel.run_tool (admit + sandbox
+    # routing + untrusted-result scan + provenance + record_result), not a
+    # hand-rolled admit/execute/record sequence.
+    import asyncio
+
+    import fusion_harness.funnels as fh_funnels
+
+    if not FH_AVAILABLE:
+        pytest.skip("fusion_harness not installed")
+
+    calls = []
+
+    async def spy_run_tool(self, ctx, tool_name, args, executor, node_label=""):
+        calls.append({"tool": tool_name, "args": dict(args), "label": node_label})
+        return await executor(args)
+
+    monkeypatch.setattr(fh_funnels.ToolFunnel, "run_tool", spy_run_tool)
+    client = FakeModelClient(["```bash\necho 'harness bench' > notes.md\n```", "DONE"])
+    task = tasks_by_ids(["create-notes"])[0]
+    result = asyncio.run(FusionHarnessRunner(client).run(task, tmp_path / "ws"))
+    assert result.passed, result.verify_detail
+    assert len(calls) == 1, f"expected exactly 1 run_tool call, got {calls}"
+    assert calls[0]["tool"] == "bash"
+    assert "command" in calls[0]["args"]
+    assert calls[0]["label"] == "harness-bench"
+
+
+def test_fusion_harness_budget_denial_is_typed_terminal(tmp_path):
+    # HARN-002: an LLM-funnel budget denial terminates the run with a typed
+    # outcome on the result — it must not masquerade as an empty model reply
+    # that the outer loop keeps prompting for more bash.
+    import asyncio
+
+    if not FH_AVAILABLE:
+        pytest.skip("fusion_harness not installed")
+
+    client = FakeModelClient(["```bash\necho 'harness bench' > notes.md\n```", "DONE"])
+    task = tasks_by_ids(["create-notes"])[0]
+    result = asyncio.run(
+        FusionHarnessRunner(client, max_steps=4, budget_tokens=10).run(task, tmp_path / "ws")
+    )
+    assert not result.passed
+    assert result.error, "budget denial must surface as a typed error, not silence"
+    assert "denied" in result.error.lower() or "budget" in result.error.lower()
+
+
+def test_fusion_harness_importable_broken_module_is_not_missing(tmp_path, monkeypatch):
+    # HARN-002: only ImportError means "not installed". A harness tree that
+    # raises another exception at import is broken and must fail visibly,
+    # not be reported as absent.
+    import importlib.abc
+
+    class BrokenFinder(importlib.abc.MetaPathFinder):
+        def find_spec(self, fullname, path=None, target=None):
+            if fullname == "fusion_harness":
+                raise RuntimeError("harness tree is broken")
+            return None
+
+    import sys
+
+    # fusion_harness is usually already imported by earlier tests in this
+    # process — evict it so `import fusion_harness` actually reaches the
+    # meta_path finders instead of hitting the module cache.
+    for name in [n for n in sys.modules if n == "fusion_harness" or n.startswith("fusion_harness.")]:
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    monkeypatch.setattr(sys, "meta_path", [BrokenFinder()], raising=False)
+    with pytest.raises(RuntimeError, match="harness tree is broken"):
+        fusion_harness_importable()
+
+
 def test_detour_scoring():
     refs = ["sed -i 's/Helo/Hello/' greeting.txt"]
     clean = score_trajectory(["sed -i 's/Helo/Hello/' greeting.txt"], refs, passed=True)
