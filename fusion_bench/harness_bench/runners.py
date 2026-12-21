@@ -42,7 +42,10 @@ def fusion_harness_importable() -> bool:
         import fusion_harness  # noqa: F401
 
         return True
-    except Exception:
+    except ImportError:
+        # HARN-002: only a missing installation reports "not installed". A
+        # harness tree that raises anything else at import time is broken and
+        # must fail visibly instead of silently dropping the harness arm.
         return False
 
 
@@ -151,6 +154,12 @@ class BaseRunner:
         feedback round is skipped once the budget is spent."""
         return False
 
+    def _llm_denial(self) -> str:
+        """Hook: subclasses whose LLM admission was denied report the reason
+        here so the step loop can terminate with a typed outcome instead of
+        treating the denial as an empty model reply."""
+        return ""
+
     async def _run_steps(self, messages: list[dict], result: HarnessRunResult, workspace: Path, steps: int) -> None:
         for step in range(1, steps + 1):
             text, tin, tout, cached = await self._llm(messages)
@@ -158,6 +167,19 @@ class BaseRunner:
             result.tokens_in += tin
             result.tokens_out += tout
             result.cache_hits += 1 if cached else 0
+            denial = self._llm_denial()
+            if denial:
+                # HARN-002: budget/admission denial is a typed terminal
+                # outcome for the run — record it and stop consuming steps.
+                result.error = f"llm admission denied: {denial}"
+                logger.warning(
+                    "harness %s llm admission denied task=%s step=%d reason=%s",
+                    self.harness,
+                    result.task_id,
+                    step,
+                    denial,
+                )
+                return
             if not text:
                 logger.warning("harness %s empty reply task=%s step=%d", self.harness, result.task_id, step)
             action = extract_action(text)
@@ -259,6 +281,12 @@ class FusionHarnessRunner(BaseRunner):
         # One runner instance = one run; the hard per-run budget (#A10 funnel
         # semantics) is a harness variable the baseline intentionally lacks.
         self._budget = _SimpleBudget(budget_tokens)
+        # HARN-002: one lifecycle bus + one funnel set per run, created in
+        # run() and dropped after — funnel state (loop detector, execution
+        # counts, untrusted_seen) is only meaningful across the whole run.
+        self._llm_funnel = None
+        self._tool_funnel = None
+        self._llm_denied_reason = ""
 
     async def run(self, task: HarnessTask, workspace: Path) -> HarnessRunResult:
         if not fusion_harness_importable():
@@ -266,23 +294,39 @@ class FusionHarnessRunner(BaseRunner):
             result.error = "fusion_harness not installed (pip install -e fusion-harness)"
             logger.warning("fusion-harness arm skipped task=%s: module missing", task.task_id)
             return result
-        return await super().run(task, workspace)
+        from fusion_harness.funnels import LifecycleBus, LLMFunnel, ToolFunnel
+        from fusion_harness.permissions import PermissionEngine, PermissionMode
+
+        bus = LifecycleBus()
+        self._llm_denied_reason = ""
+        self._llm_funnel = LLMFunnel(budget_ref=self._budget, lifecycle_bus=bus)
+        self._tool_funnel = ToolFunnel(
+            permissions=PermissionEngine(mode=PermissionMode.BYPASS),
+            budget_ref=self._budget,
+            lifecycle_bus=bus,
+        )
+        try:
+            return await super().run(task, workspace)
+        finally:
+            self._llm_funnel = None
+            self._tool_funnel = None
 
     def _budget_exhausted(self) -> bool:
         return self._budget.is_exceeded("")
 
-    async def _llm(self, messages: list[dict]) -> tuple[str, int, int, bool]:
-        from fusion_harness.funnels import LLMFunnel
+    def _llm_denial(self) -> str:
+        return self._llm_denied_reason
 
-        funnel = LLMFunnel(budget_ref=self._budget)
-        proceed, reason, _ = await funnel.pre_llm(
+    async def _llm(self, messages: list[dict]) -> tuple[str, int, int, bool]:
+        proceed, reason, _ = await self._llm_funnel.pre_llm(
             ctx=None, node_label="harness-bench", model=self.client.model, messages=messages
         )
         if not proceed:
             logger.warning("fusion-harness LLM funnel stopped loop: %s", reason)
+            self._llm_denied_reason = reason or "denied"
             return "", 0, 0, False
         text, tin, tout, cached = await super()._llm(messages)
-        funnel.post_llm(
+        self._llm_funnel.post_llm(
             ctx=None,
             node_label="harness-bench",
             model=self.client.model,
@@ -292,14 +336,12 @@ class FusionHarnessRunner(BaseRunner):
         return text, tin, tout, cached
 
     async def _execute(self, command: str, workspace: Path) -> tuple[str, bool]:
-        from fusion_harness.funnels import ToolFunnel
-        from fusion_harness.permissions import PermissionEngine, PermissionMode
+        # HARN-002: canonical execution path — admit + sandbox routing +
+        # untrusted-result scan + provenance + record_result all live in
+        # run_tool; the bench only supplies the raw executor.
+        async def _executor(args: dict) -> tuple[str, bool]:
+            return await BaseRunner._execute(self, str(args.get("command", "")), workspace)
 
-        funnel = ToolFunnel(permissions=PermissionEngine(mode=PermissionMode.BYPASS), budget_ref=self._budget)
-        outcome = await funnel.admit(ctx=None, tool_name="bash", args={"command": command}, node_label="harness-bench")
-        if not outcome.allowed:
-            logger.warning("fusion-harness tool funnel denied command: %s (%s)", command, outcome.reason)
-            return f"ERROR: tool admission denied: {outcome.reason or outcome.blocked_by}", True
-        output, is_error = await super()._execute(command, workspace)
-        await funnel.record_result(None, "bash", {"command": command}, output, is_error, node_label="harness-bench")
-        return output, is_error
+        return await self._tool_funnel.run_tool(
+            None, "bash", {"command": command}, _executor, node_label="harness-bench"
+        )
