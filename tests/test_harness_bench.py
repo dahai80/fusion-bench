@@ -207,10 +207,7 @@ def test_fusion_harness_one_funnel_set_per_run(tmp_path, monkeypatch):
     # it spans the whole run.
     import asyncio
 
-    import fusion_harness.funnels as fh_funnels
-
-    if not FH_AVAILABLE:
-        pytest.skip("fusion_harness not installed")
+    fh_funnels = pytest.importorskip("fusion_harness.funnels")
 
     counts = {"llm": 0, "tool": 0}
     real_llm, real_tool = fh_funnels.LLMFunnel, fh_funnels.ToolFunnel
@@ -241,10 +238,7 @@ def test_fusion_harness_tool_execution_routes_through_run_tool(tmp_path, monkeyp
     # hand-rolled admit/execute/record sequence.
     import asyncio
 
-    import fusion_harness.funnels as fh_funnels
-
-    if not FH_AVAILABLE:
-        pytest.skip("fusion_harness not installed")
+    fh_funnels = pytest.importorskip("fusion_harness.funnels")
 
     calls = []
 
@@ -274,9 +268,7 @@ def test_fusion_harness_budget_denial_is_typed_terminal(tmp_path):
 
     client = FakeModelClient(["```bash\necho 'harness bench' > notes.md\n```", "DONE"])
     task = tasks_by_ids(["create-notes"])[0]
-    result = asyncio.run(
-        FusionHarnessRunner(client, max_steps=4, budget_tokens=10).run(task, tmp_path / "ws")
-    )
+    result = asyncio.run(FusionHarnessRunner(client, max_steps=4, budget_tokens=10).run(task, tmp_path / "ws"))
     assert not result.passed
     assert result.error, "budget denial must surface as a typed error, not silence"
     assert "denied" in result.error.lower() or "budget" in result.error.lower()
