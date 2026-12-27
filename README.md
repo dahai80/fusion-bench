@@ -19,6 +19,9 @@ source_of_truth:
 
 # Fusion-Bench
 
+
+Part of the **Fusion** ecosystem: local-first AI infrastructure for Apple Silicon. Reproducible benchmark suite for Apple Silicon AI (M1–M5). Measures tok/s, quantization PPL tax, UMA memory footprint & real-world Agent pass rates across MLX & llama.cpp. Explore the full stack on the [dahai80 GitHub profile](https://github.com/dahai80).
+<!-- readme-search-keywords -->
 **MLX Model Performance Benchmarking & Auto-Tuning Workbench**
 
 Run, benchmark, and auto-tune AI models on Apple Silicon — entirely local, no cloud, no data leaving your device.
